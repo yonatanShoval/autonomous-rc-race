@@ -189,6 +189,7 @@ class LaneDetector:
             distance = cv2.distanceTransform(canvas, cv2.DIST_L2, 3)
             base = base - 0.4 * np.minimum(distance * (2 / w), 0.5)
         edge_value = 0.45 if self.calibrated else 0.0   # width still unknown: dashes only
+        side_costs = ((0.32, -0.35), (0.2, -0.7)) if self.calibrated else ()
         # The edge may be a little off (hand-drawn road), so accept it softly
         soft = np.minimum(cv2.GaussianBlur(wide, (0, 0), 0.03 * w) * 1.6, 1)
         shift_soft = lambda dx, dy: soft[pad + dy:pad + dy + rows, pad + dx:pad + dx + cols]
@@ -202,7 +203,7 @@ class LaneDetector:
             out += base
             ox, oy = int(round(-dy * 0.25 * w)), int(round(dx * 0.25 * w))
             out += edge_value * (shift_soft(ox, oy) + shift_soft(-ox, -oy))
-            for part, weight in ((0.32, -0.35), (0.2, -0.7)):
+            for part, weight in side_costs:
                 ox, oy = int(round(-dy * part * w / 2)), int(round(dx * part * w / 2))
                 out += weight * (shift(ox, oy) + shift(-ox, -oy))
             scores[i, 1:-1, 1:-1] = out * self.nearness
@@ -259,16 +260,16 @@ class LaneDetector:
         ok = (xi >= 0) & (xi < cols) & (yi >= 0) & (yi < rows)
         return image[np.clip(yi, 0, rows - 1), np.clip(xi, 0, cols - 1)] * ok
 
-    def _find_edges(self, limits, path, w, farthest=0.76):
+    def _find_edges(self, limits, path, w, nearest=0.30, farthest=0.76):
         """From each center point look sideways; the first road limit is the edge.
         Returns the distance to the edge on each side, nan where not seen."""
         x, y, a = path.T
-        reach = np.arange(0.30, farthest, 0.03) * w
+        reach = np.arange(nearest, farthest, 0.03) * w
         result = []
         for sign in (-1, 1):
             v = self._look(limits, x[:, None] + sign * reach * np.cos(a)[:, None],
                            y[:, None] + sign * reach * np.sin(a)[:, None])
-            hit = v > 0.5
+            hit = v > 0.25        # low, because a thin line is weak in the half-size map
             first = hit.argmax(1)
             # move from the rim of the mark to its middle, at most 2 samples
             for _ in range(2):
@@ -305,7 +306,8 @@ class LaneDetector:
         dash, limits = maps = self._sort_marks(marks, w)
         _, path = self._search(maps, w)
         x, y, a = path.T
-        left, right = self._find_edges(limits, path, w, 0.76 if self.calibrated else 1.1)
+        left, right = self._find_edges(limits, path, w) if self.calibrated \
+            else self._find_edges(limits, path, w, 0.18, 1.1)
         both = left + right
 
         if self.calibrated:
