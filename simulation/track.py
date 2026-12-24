@@ -77,6 +77,7 @@ class Referee:
         self.exits = {"one_wheel": 0, "whole_car": 0}
         self.out_time = {"one_wheel": 0.0, "whole_car": 0.0}
         self.offset_sum = self.offset_time = self.offset_max = 0.0
+        self.trace = []               # [(place along the lap, distance from the center)]
 
     def update(self, car, dt):
         track, before = self.track, self.progress
@@ -88,6 +89,7 @@ class Referee:
                 self.lap_clean = False
         self.progress += track.gap(s, self.s)
         self.s, self.offset = s, offset
+        self.trace.append((s, offset))
 
         on = [track.on_road(*wheel, s) for wheel in car.wheels()]
         for rule, out in (("one_wheel", not all(on)), ("whole_car", not any(on))):

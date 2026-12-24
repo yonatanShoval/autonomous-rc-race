@@ -27,6 +27,9 @@ from test_car_link import FakeCar, FakeStream
 
 HERE = Path(__file__).parent
 CONFIG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
+# A test car with its own values, so that tuning the real car does not break the tests
+TEST_CAR = {"steering_full_left": 64, "steering_center": 128, "steering_full_right": 192,
+            "throttle_lowest_moving": 129, "throttle_full": 138}
 VIDEO = HERE / "videos" / "6.mp4"
 
 
@@ -103,7 +106,7 @@ class RaceTest(WithFolder):
     def run_race(self, plan, max_speed=5, camera=None):
         car = FakeCar()
         self.addCleanup(car.close)
-        cfg = {**load_car_config(), "car_ip": "127.0.0.1", "control_port": car.port}
+        cfg = {**load_car_config(), **TEST_CAR, "car_ip": "127.0.0.1", "control_port": car.port}
         self.camera, self.car = camera or VideoCamera(), car
         return race.race(cfg, CONFIG, max_speed, self.folder, "t", FakeWindow(press(plan)),
                          space=lambda: False, open_capture=self.camera.open)
@@ -212,7 +215,7 @@ class ToolsTest(WithFolder):
         self.world = FakeWorld()
         self.addCleanup(self.world.close)
         car_tools.save_json(self.folder / "car_config.json",
-                            {"car_ip": "127.0.0.1", "control_port": self.world.car.port})
+                            {**TEST_CAR, "car_ip": "127.0.0.1", "control_port": self.world.car.port})
         self.before = {name: (self.folder / name).read_bytes() for name in ("config.json", "simulation/config.toml")}
         self.asked = []
 

@@ -2,6 +2,8 @@
 import math
 from collections import deque
 
+import numpy as np
+
 
 class Car:
     """Moves the middle of the rear axle. Lengths in cm, angles in radians.
@@ -33,8 +35,10 @@ class Car:
         c = self.cfg
 
         # Motor and steering do not react instantly.
-        self.speed += (speed / 100 * c["max_speed_cm_s"] - self.speed) * \
+        points = c.get("speed_points", [[0, 0], [100, c["max_speed_cm_s"]]])
+        self.speed += (float(np.interp(speed, *zip(*points))) - self.speed) * \
             (1 - math.exp(-dt / c["speed_response_s"]))
+        wheel = min(100.0, max(0.0, wheel + c["steering_off_center"]))
         self.steer += ((wheel - 50) / 50 - self.steer) * \
             (1 - math.exp(-dt / c["steering_response_s"]))
 

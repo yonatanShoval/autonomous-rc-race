@@ -17,9 +17,12 @@ CONFIG = Path(__file__).resolve().parent / "config.toml"
 PHYSICS_STEPS = 8          # small movement steps per video frame
 
 
-def load_config(path=CONFIG):
+def load_config(path=CONFIG, profile=None):
+    """profile: which car to simulate; None = the one chosen in the file."""
     cfg = tomllib.loads(Path(path).read_text("utf-8"))
-    cfg["car"].update(cfg["car_profiles"][cfg["car"]["profile"]])
+    values = dict(cfg["car_profiles"][profile or cfg["car"]["profile"]])
+    cfg["delay"].update(values.pop("delay", {}))
+    cfg["car"].update(values)
     return cfg
 
 

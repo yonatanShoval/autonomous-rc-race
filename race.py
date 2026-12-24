@@ -98,6 +98,7 @@ def race(car_cfg, config, max_speed, folder, name, window,
                     status = car.status
                     if status != "driving":
                         command = replace(command, speed=0.0)
+                    controller.sent(time, command.wheel, command.speed)
                     details = (f"confidence {lane.confidence:.2f}   {fps:.0f} FPS (video {car.video.fps:.0f})   "
                                f"max speed {max_speed:g}%")
 
@@ -128,6 +129,8 @@ def race(car_cfg, config, max_speed, folder, name, window,
                     car.stop("Space")
                 elif key == ENTER:
                     if calibrated and car.video.age() < car_cfg["stop_after_s"]:
+                        if car.status != "driving":
+                            controller.new_run()
                         car.start()
                     else:
                         message = "NOT READY: wait for video and calibration, then press Enter again"

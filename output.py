@@ -16,6 +16,9 @@ def draw_overlay(image, lane, command, view):
         # thin line when it is only remembered from earlier frames
         thickness = 2 if lane.source == "memory" else 5
         cv2.polylines(frame, [np.rint(line).astype(np.int32)], False, YELLOW, thickness, cv2.LINE_AA)
+    if command.path is not None:        # where the car plans to drive
+        line = view.to_image(command.path, lane.horizon)
+        cv2.polylines(frame, [np.rint(line).astype(np.int32)], False, CYAN, 3, cv2.LINE_AA)
     if command.target is not None:
         x, y = view.to_image([command.target], lane.horizon)[0]
         if abs(x) < 5000 and abs(y) < 5000:

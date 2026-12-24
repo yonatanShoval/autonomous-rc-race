@@ -2,13 +2,14 @@
 # Values marked GUESS or REPORTED must be replaced after measuring our car.
 
 [car]
-profile = "default"                # "default" or "wide_turning", see below
+profile = "default"                # "default", "wide_turning", "real_car" or "real_car_worse"
 max_speed_cm_s = 60.0              # GUESS: speed at Speed = 100%
 speed_response_s = 0.20            # GUESS: time constant of the motor
 steering_response_s = 0.08         # GUESS: time constant of the steering
 length_cm = 7.0                    # GUESS
 width_cm = 3.0                     # GUESS
 wheelbase_cm = 4.2                 # GUESS
+steering_off_center = 0.0          # Wheel % that the car adds by itself, 0 = drives straight at 50
 
 # Turning diameter = circle drawn by the middle of the rear axle at full steering.
 [car_profiles.default]
@@ -18,6 +19,30 @@ turning_diameter_right_cm = 18.0   # GUESS
 [car_profiles.wide_turning]        # one classmate's car (25-26 cm)
 turning_diameter_left_cm = 25.5    # REPORTED, measuring point unknown
 turning_diameter_right_cm = 25.5   # REPORTED, measuring point unknown
+
+[car_profiles.real_car]            # our car, docs/real_car_measurements.md
+turning_diameter_left_cm = 28.0    # measured
+turning_diameter_right_cm = 21.5   # measured
+width_cm = 4.6                     # wheel track width; 4 was measured between the wheel centers
+steering_response_s = 0.05         # GUESS, part of the 0.4 s below
+speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]   # [Speed %, cm/s]; the last one is a GUESS
+
+[car_profiles.real_car.delay]      # together with the steering: 0.4 s, measured
+command_s = 0.15                   # GUESS: how the 0.4 s is divided
+video_s = 0.20                     # GUESS: how the 0.4 s is divided
+
+[car_profiles.real_car_worse]      # GUESS that explains the real runs: turns right less than measured,
+turning_diameter_left_cm = 28.0    # and pulls to the left. The controller does not know about it.
+turning_diameter_right_cm = 26.0
+believed_diameter_right_cm = 21.5  # what the controller is told
+steering_off_center = -2.0
+width_cm = 4.6
+steering_response_s = 0.05
+speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
+
+[car_profiles.real_car_worse.delay]
+command_s = 0.15
+video_s = 0.20
 
 [delay]
 command_s = 0.05                   # GUESS: computer -> car (UDP)
@@ -71,4 +96,12 @@ reverse_direction = false          # GUESS: the way the car faces in the photo (
 lane_width_cm = 11.0               # measured on the corrected photo, for this board size
 width_cm = 100.0                   # to be measured
 height_cm = 70.0                   # to be measured
+color_gain_bgr = [1.0, 1.0, 1.0]
+
+# The white board #1, traced from a photo. Its real measurements are in docs/real_car_measurements.md.
+[tracks.board1]
+reverse_direction = false          # clockwise, like the real runs
+lane_width_cm = 11.0               # 10.5 was measured between the lines
+width_cm = 70.0
+height_cm = 100.0
 color_gain_bgr = [1.0, 1.0, 1.0]

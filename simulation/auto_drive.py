@@ -28,9 +28,12 @@ from simulator import Simulator, load_config
 def make_config(sim_config, track, changes=()):
     """The normal config.json, plus what we would measure on this car and this road."""
     config = json.loads((HERE.parent / "config.json").read_text())
+    car, delay = sim_config["car"], sim_config["delay"]
     for side in ("left", "right"):
         key = f"turning_diameter_{side}_cm"
-        config["controller"][key] = sim_config["car"][key]
+        config["controller"][key] = car.get(f"believed_diameter_{side}_cm", car[key])
+    config["controller"]["delay_s"] = delay["command_s"] + delay["video_s"] + car["steering_response_s"]
+    config["controller"]["speed_points"] = car.get("speed_points", [[0, 0], [100, car["max_speed_cm_s"]]])
     camera = sim_config["camera"]       # the row of the horizon depends on how the camera is mounted
     config["camera"]["horizon_row"] = (camera["height"] - 1) / 2 \
         - camera["focal_px"] * np.tan(np.radians(camera["pitch_down_deg"]))
@@ -64,15 +67,18 @@ def draw_race(view, sim, exits):
 
 
 def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
-          stop_when_out=False, start_cm=None):
+          stop_when_out=False, start_cm=None, laps=None, disturb=None, reverse=False):
     """One run. Returns the simulator, the places where a wheel left the road,
-    and the share of frames with a reliable detection."""
-    sim_config = load_config()
-    if profile:
-        sim_config["car"].update(sim_config["car_profiles"][profile])
+    the share of frames with a reliable detection, and how many times it was lost.
+    disturb: function that changes the simulated car, unknown to the controller."""
+    sim_config = load_config(profile=profile)
     if start_cm is not None:            # start in the middle of the lap, to test one place
         sim_config["rules"]["start_behind_line_cm"] = -start_cm
+    if reverse:
+        sim_config["tracks"][track]["reverse_direction"] ^= True
     config = make_config(sim_config, track, changes)
+    if disturb:
+        disturb(sim_config)
     sim = Simulator(track, sim_config)
     detector, controller = LaneDetector(config), Controller(config)
     frame = sim.reset()
@@ -82,13 +88,16 @@ def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
     small = small[:, :small.shape[1] // 2 * 2]          # video needs an even width
     recorder = Recorder(HERE.parent / "output", f"sim_{track}", 1 / sim.dt,
                         (sim.camera.w + small.shape[1], MAP_HEIGHT)) if save else None
-    exits, was_out, sure, stopped = [], False, 0, 0
+    exits, was_out, sure, stopped, lost, state = [], False, 0, 0, 0, ""
     count = int(seconds / sim.dt)
     for number in range(count):
         time = number * sim.dt
         lane = detector.detect(frame)
         command = controller.update(lane, time)
+        controller.sent(time, command.wheel, command.speed)
         sure += command.state == "driving"
+        lost += state == "driving" and command.state != "driving"
+        state = command.state
         if save or show:
             view = draw_overlay(frame, lane, command, detector.view)
             draw_race(view, sim, len(exits))
@@ -112,31 +121,34 @@ def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
         stopped = stopped + 1 if command.speed == 0 else 0
         if stop_when_out and sim.referee.out["whole_car"]:
             break
+        if laps and len(sim.referee.laps) >= laps:
+            break
         if stopped > 5 / sim.dt:
             print("The car has stood still for 5 seconds, ending the run")
             break
     if save:
         recorder.close()
-    return sim, exits, sure / (number + 1)
+    return sim, exits, sure / (number + 1), lost
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("track", nargs="?", default="printed", choices=["printed", "board", "board_real"])
+    parser.add_argument("track", nargs="?", default="printed", choices=["printed", "board", "board_real", "board1"])
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--start", type=float, metavar="CM", help="start this far after the start line")
-    parser.add_argument("--profile", choices=["default", "wide_turning"], help="which car to simulate")
+    parser.add_argument("--reverse", action="store_true", help="drive in the other direction")
+    parser.add_argument("--profile", choices=["default", "wide_turning", "real_car", "real_car_worse"], help="which car to simulate")
     parser.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE",
                         help="change controller settings for this run only")
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--no-save", action="store_true")
     args = parser.parse_args()
-    sim, exits, sure = drive(args.track, args.seconds, args.set, args.profile,
-                             not args.no_save, args.show, start_cm=args.start)
+    sim, exits, sure, lost = drive(args.track, args.seconds, args.set, args.profile,
+                             not args.no_save, args.show, start_cm=args.start, reverse=args.reverse)
     print(f"\n=== {args.track} {args.profile or ''} {' '.join(args.set)}")
     print_results(sim)
     print(f"Progress: {sim.referee.progress / sim.track.length:.2f} laps of {sim.track.length:.0f} cm, "
-          f"reliable detection in {sure:.1%} of frames")
+          f"reliable detection in {sure:.1%} of frames, lost {lost} times")
     print(f"A wheel left the road {len(exits)} times:")
     for place in exits:
         print(f"   {place['time']} s: x={place['x_cm']} y={place['y_cm']} cm, "
