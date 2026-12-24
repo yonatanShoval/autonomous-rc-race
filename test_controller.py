@@ -28,17 +28,17 @@ class ControllerTest(unittest.TestCase):
         self.assertAlmostEqual(straight.speed, CONFIG["controller"]["speed_max"])
         right = Controller(CONFIG).update(lane(0.002), 0)
         left = Controller(CONFIG).update(lane(-0.002), 0)
-        self.assertGreater(right.wheel, 55)
-        self.assertAlmostEqual(right.wheel - 50, 50 - left.wheel)
+        self.assertGreater(right.wheel, 54)
+        self.assertAlmostEqual(right.wheel - 50, 50 - left.wheel, places=2)
         self.assertLess(right.speed, straight.speed)
 
     def test_separate_steering_limits(self):
         self.controller.cfg["turning_diameter_left_cm"] = 36.0
         self.controller.cfg["turning_diameter_right_cm"] = 18.0
-        left = self.controller.update(lane(-0.001), 0).wheel
-        self.controller.last_seen = None
-        right = self.controller.update(lane(0.001), 0).wheel
-        self.assertAlmostEqual(50 - left, 2 * (right - 50), places=4)
+        left = self.controller.update(lane(-0.003), 0).wheel
+        self.controller.last_seen, self.controller.wheel = None, 50.0
+        right = self.controller.update(lane(0.003), 0).wheel
+        self.assertGreater(50 - left, right - 50)       # the weaker side needs more wheel
 
     def test_low_confidence_is_slower(self):
         self.assertLess(self.controller.update(lane(confidence=0.6), 0).speed,

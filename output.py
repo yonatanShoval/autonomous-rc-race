@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from lane_detector import CAR_Y
+
 YELLOW, CYAN, WHITE = (0, 255, 255), (255, 255, 0), (255, 255, 255)
 
 
@@ -16,7 +18,12 @@ def draw_overlay(image, lane, command, view):
         # thin line when it is only remembered from earlier frames
         thickness = 2 if lane.source == "memory" else 5
         cv2.polylines(frame, [np.rint(line).astype(np.int32)], False, YELLOW, thickness, cv2.LINE_AA)
-    if command.target is not None:
+    if command.path is not None:        # the planned path, thin, where it is in front of the car
+        path = command.path[command.path[:, 1] < CAR_Y - 20]
+        if len(path) > 1:
+            cv2.polylines(frame, [np.rint(np.clip(view.to_image(path, lane.horizon), -5000, 5000))
+                          .astype(np.int32)], False, CYAN, 1, cv2.LINE_AA)
+    if command.target is not None and command.target[1] < CAR_Y - 20:
         x, y = view.to_image([command.target], lane.horizon)[0]
         if abs(x) < 5000 and abs(y) < 5000:
             cv2.circle(frame, (int(x), int(y)), 8, CYAN, -1, cv2.LINE_AA)

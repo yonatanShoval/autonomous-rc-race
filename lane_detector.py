@@ -93,7 +93,7 @@ class HorizonTracker:
         return self.normal + self.offset
 
     def correct(self, error):
-        self.offset = float(np.clip(self.offset - 0.3 * np.clip(error, -12, 12), -25, 60))
+        self.offset = float(np.clip(self.offset - 0.1 * np.clip(error, -12, 12), -25, 60))
 
 
 class LaneDetector:
@@ -122,6 +122,7 @@ class LaneDetector:
         self.road_level = self.contrast = None
         self.previous = None        # last reliable center line
         self.lost = 0
+        self.no_dashes = 0          # frames since dashes were seen
 
     # ---------- marks ----------
     def _find_marks(self, top, visible):
@@ -137,11 +138,15 @@ class LaneDetector:
             polarity = 1 if np.sum(self.votes) > 0 else -1
             if len(self.votes) >= self.cfg["track"]["calibration_frames"]:
                 self.polarity = polarity
+        # Ground that the camera cannot see is black here. Without this, a narrow piece of
+        # road beside it would look like a light mark.
+        value = np.where(visible, value, np.uint8(level))
         thin = cv2.morphologyEx(value, cv2.MORPH_TOPHAT if polarity > 0 else cv2.MORPH_BLACKHAT, kernel)
         if self.road_level is None:
             self.road_level = level
-        # The nearest ground is normally road; ignore it when it suddenly is not.
-        if abs(level - self.road_level) < 45:
+        # The nearest ground is normally road, but in a turn it may be beside the road. So
+        # learn from it only at the start and when the road was lost; see _road_share.
+        if not self.calibrated or (self.lost > 12 and abs(level - self.road_level) < 45) or self.lost > 50:
             self.road_level += 0.2 * (level - self.road_level)
         strength = float(np.percentile(thin[::3, ::3][visible[::3, ::3]], 98))
         self.contrast = strength if self.contrast is None else self.contrast + 0.1 * (strength - self.contrast)
@@ -149,7 +154,22 @@ class LaneDetector:
         far = (value.astype(np.float32) - self.road_level) * polarity
         marks = ((thin > limit) | (far > max(limit, 40))) & visible
         road_share = float(np.mean(np.abs(near - self.road_level) < limit))
+        self.value, self.limit = value, limit
         return marks.astype(np.uint8), road_share
+
+    def _road_share(self, path, visible, w):
+        """Look at the ground on both sides of the line, between the dashes and the edges.
+        Returns the share that looks like road and its brightness, or None if we see too
+        little of it."""
+        x, y, a = path.T
+        offsets = np.array([-0.3, -0.22, -0.15, 0.15, 0.22, 0.3]) * w
+        points = np.stack([x[:, None] + offsets * np.cos(a)[:, None],
+                           y[:, None] + offsets * np.sin(a)[:, None]], -1).reshape(-1, 2)
+        points = np.rint(points[self._visible_points(points, visible)]).astype(int)
+        if len(points) < 20:
+            return None
+        values = self.value[points[:, 1], points[:, 0]].astype(np.float32)
+        return float(np.mean(np.abs(values - self.road_level) < self.limit)), float(np.median(values))
 
     def _sort_marks(self, marks, w):
         """Split marks into dashes (with their direction) and road limits.
@@ -208,7 +228,7 @@ class LaneDetector:
             canvas = np.full((rows, cols), 255, np.uint8)
             cv2.polylines(canvas, [np.rint(self.previous / 2).astype(np.int32)], False, 0, 1)
             distance = cv2.distanceTransform(canvas, cv2.DIST_L2, 3)
-            base = base - 0.4 * np.minimum(distance * (2 / w), 0.5)
+            base = base - self.memory_cost[::2, ::2] * np.minimum(distance * (2 / w), 0.5)
         edge_value = 0.45 if self.calibrated else 0.0   # width still unknown: dashes only
         side_costs = ((0.32, -0.35), (0.2, -0.7)) if self.calibrated else ()
         # The edge may be a little off (hand-drawn road), so accept it softly
@@ -319,12 +339,120 @@ class LaneDetector:
         good, bad = float((v[:, on].max(1) > 0).sum()), float((v[:, ~on].max(1) > 0).sum())
         return 1.0 if bad < 2 else (good + 1) / (good + bad + 1)
 
-    def detect(self, image):
+    def _jumped(self, center):
+        """True when the new line is not the road we are on: its beginning (half a road
+        width) must lie on the remembered line and have the same direction. Further
+        ahead the new line may differ, because now we see it better."""
+        old, start = self.previous, center[:5]
+        if len(old) < 3 or len(start) < 2:
+            return False
+        # Only the part ahead: the road behind us may pass near another road.
+        # The memory ends where the view ended, so continue it straight.
+        here = int(np.hypot(old[:, 0] - CAR_X, old[:, 1] - CAR_Y).argmin())
+        end = old[-1] - old[-3]
+        longer = old[-1] + np.arange(1, 9)[:, None] * 0.1 * ROAD * end / max(np.hypot(*end), 1e-6)
+        ahead = np.vstack([old[max(here - 1, 0):], longer])
+        apart = np.hypot(*(start[:, None] - ahead[None]).transpose(2, 0, 1))
+        same_way = (np.gradient(start, axis=0) * np.gradient(ahead, axis=0)[apart.argmin(1)]).sum() > 0
+        return not same_way or np.median(apart.min(1)) > self.cfg["detector"]["max_jump"] * ROAD
+
+    @staticmethod
+    def _visible_points(points, visible):
+        """Which points are on ground that the camera sees now."""
+        xi, yi = np.rint(points).astype(int).T
+        ok = (xi >= 0) & (xi < VIEW_W) & (yi >= 0) & (yi < VIEW_H)
+        ok[ok] = visible[yi[ok], xi[ok]]
+        return ok
+
+    def _cut_at_edge(self, line, limits):
+        """A road does not continue beyond its own edge."""
+        here = int(np.hypot(line[:, 0] - CAR_X, line[:, 1] - CAR_Y).argmin())
+        hit = np.flatnonzero(self._look(limits, *line.T) > 0.6)
+        hit = hit[hit > here + 5]
+        return line[:hit[0]] if len(hit) else line
+
+    def _join_memory(self, center, inside, on_dash, both_edges, visible):
+        """Use the new line where we see its marks, and the remembered line elsewhere.
+        In a tight turn the road leaves the picture, but we saw it before."""
+        old = self.previous
+        seen = np.flatnonzero(inside)
+        dashes = np.intersect1d(seen, on_dash)
+        seen = dashes if len(dashes) >= 2 and dashes[-1] > dashes[0] + 1 else seen
+        first, last = seen[0], seen[-1]
+        if last < first + 2:
+            return old
+        far = lambda point: np.hypot(*(old - point).T)
+        # Beyond the last dash the new line is a guess, unless both edges are seen there
+        sure = both_edges[last + 1:len(center)]
+        sure = len(sure) if sure.all() else int(sure.argmin())
+        before, after = center[:first], center[last + 1:last + 1 + max(sure, 2)]
+        d = far(center[first])
+        i = int(d.argmin())
+        if d[i] < 0.3 * ROAD and i > 0:
+            before = old[max(0, i - 12):i]
+        d = far(center[last])
+        d[:i] = np.inf
+        j = int(d.argmin())
+        if d[j] < 0.3 * ROAD and len(old) - j > 3:
+            hidden = np.flatnonzero(~self._visible_points(old[j + 1:], visible))
+            if len(hidden) and hidden[0] <= 8:     # the road leaves the picture here
+                after = old[j + 1:j + 30]
+        # A road never folds back: starting from the part that we see, skip remembered
+        # points that turn more than 75 degrees at once
+        def grow(kept, points):
+            for point in points:
+                step, before_it = point - kept[-1], kept[-1] - kept[-2]
+                length = np.hypot(*step)
+                if length > 0.05 * ROAD and step @ before_it > 0.25 * length * np.hypot(*before_it):
+                    kept.append(point)
+            return kept
+        line = grow(list(center[first:last + 1]), after)
+        return np.array(grow(line[::-1], before[::-1])[::-1], np.float32)
+
+    def _track(self, dash, visible):
+        """Check the remembered line against the dashes that we see now, and move it onto
+        them. Returns the line and the share of its visible part that lies on dashes
+        (0 = not confirmed)."""
+        line = self.previous
+        if len(line) < 4:
+            return line, 0.0
+        forward = np.gradient(line, axis=0)
+        forward /= np.maximum(np.hypot(*forward.T), 1e-6)[:, None]
+        side = np.stack([-forward[:, 1], forward[:, 0]], 1)
+        offsets = np.arange(-0.2, 0.21, 0.02) * ROAD
+        px = line[:, :1] + offsets * side[:, :1]
+        py = line[:, 1:] + offsets * side[:, 1:]
+        c2 = (forward[:, :1] ** 2 - forward[:, 1:] ** 2)
+        s2 = 2 * forward[:, :1] * forward[:, 1:]
+        v = 0.5 * (self._look(dash[..., 0], px, py) + c2 * self._look(dash[..., 1], px, py)
+                   + s2 * self._look(dash[..., 2], px, py))
+        on_dash = np.flatnonzero(v.max(1) > 0.5)
+        seen = int(self._visible_points(line, visible).sum())
+        if len(on_dash) < 3 or len(on_dash) < 0.3 * seen:
+            return line, 0.0
+        v = np.maximum(v[on_dash], 0)
+        move = np.interp(np.arange(len(line)), on_dash, (v @ offsets) / v.sum(1))
+        return (line + side * move[:, None]).astype(np.float32), min(len(on_dash) / seen, 1.0)
+
+    def _memory_ahead(self):
+        """How much of the remembered line is still ahead of the car, in road widths."""
+        old = self.previous
+        i = int(np.hypot(old[:, 0] - CAR_X, old[:, 1] - CAR_Y).argmin())
+        return float(np.hypot(*np.diff(old[i:], axis=0).T).sum()) / ROAD
+
+    def detect(self, image, expected=None):
+        """`expected` = where the last line should be now, if the car's motion is known."""
         horizon = self.horizon.update(image)
         top, visible = self.view.warp(image, horizon)
+        self.memory_cost = np.full(visible.shape, 0.4, np.float32)
+        if expected is not None:        # known motion: trust the memory where we cannot see
+            self.previous = expected
+            self.memory_cost[~visible] = self.cfg["detector"]["known_motion_cost"]
         marks, road_share = self._find_marks(top, visible)
         w = ROAD
         dash, limits = maps = self._sort_marks(marks, w)
+        if expected is not None:
+            expected = self.previous = self._cut_at_edge(expected, limits)
         _, path = self._search(maps, w)
         x, y, a = path.T
         left, right = self._find_edges(limits, path, w) if self.calibrated \
@@ -354,7 +482,12 @@ class LaneDetector:
         support = np.where(has_dash & (has_left | has_right), 1.0, support)
         blocked = self._look(limits, x, y)
         confidence = support[used].sum() / max(count, 8) - 1.5 * blocked[used].sum() / count
-        confidence *= min(road_share / 0.5, 1) * self._dash_agreement(dash, path, left, right, used, w)
+        beside = self._road_share(path[:18], visible, w) if self.calibrated else None
+        if beside is not None:
+            road_share = beside[0]
+        agreement = self._dash_agreement(dash, path, left, right, used, w)
+        parts = (support[used].sum() / max(count, 8), blocked[used].sum() / count, road_share, agreement)
+        confidence *= min(road_share / 0.5, 1) * agreement
         confidence = float(np.clip(confidence, 0, 1))
 
         shares = tuple(float(v[used].sum() / count) for v in (has_dash, has_left, has_right))
@@ -368,6 +501,9 @@ class LaneDetector:
         # Draw only what was seen: straight below the first mark, nothing after the last
         seen = np.flatnonzero(support > 0)
         first, end = (seen[0], min(seen[-1] + 2, len(path))) if len(seen) else (0, 2)
+        crossing = np.flatnonzero((blocked > 0.6) & (np.arange(len(path)) > first + 5))
+        if len(crossing):               # the road does not continue beyond its own edge
+            end = min(end, crossing[0])
         back = np.arange(first, 0, -1)[:, None] * 0.1 * w
         path[:first, :2] = path[first, :2] - back * [np.sin(a[first]), -np.cos(a[first])]
         # The search is loose around the nearest dash: move the line to the middle of
@@ -386,13 +522,32 @@ class LaneDetector:
                 back = np.arange(k, 0, -1)[:, None] * 0.1 * w
                 path[:k, :2] = path[k, :2] - back * ahead / np.linalg.norm(ahead)
         center = path[:end, :2]
+        if expected is not None and inside[:end].any():
+            if self._jumped(center[inside[:end]]):   # probably another road
+                confidence *= 0.4
+            elif source != "dashes" and (self._memory_ahead() > 0.4 or self.no_dashes < 25):
+                confidence *= 0.4       # a guess from the edges is worse than what we saw before
+            else:
+                center = self._join_memory(center, inside[:end], on_dash, has_left & has_right, visible)
         lane = Lane(confidence, source, center, (path[:, :2] - side * left[:, None])[:end],
                     (path[:, :2] + side * right[:, None])[:end], shares, horizon, self.calibrated)
+        if beside is not None and confidence >= self.cfg["detector"]["min_confidence"]:
+            self.road_level += 0.2 * (beside[1] - self.road_level)      # follow the light
+        if expected is not None and confidence < self.cfg["detector"]["min_confidence"]:
+            tracked, support = self._track(dash, visible)
+            if support > 0:             # the remembered line still lies on dashes
+                confidence = 0.5 + 0.4 * support
+                lane = Lane(confidence, "dashes", tracked, horizon=horizon, calibrated=True)
+                center, source = tracked, "dashes"
+        self.no_dashes += 1
         if confidence >= self.cfg["detector"]["min_confidence"]:
             self.previous, self.lost = center, 0
+            if source == "dashes":
+                self.no_dashes = 0
         else:
             self.lost += 1
-            if self.lost > 12:
+            # When the motion is known the memory stays right for longer
+            if self.lost > (12 if expected is None else self.cfg["detector"]["known_motion_frames"]):
                 self.previous = None
             lane.source = "none" if self.previous is None else "memory"
             if self.previous is not None:
@@ -409,5 +564,5 @@ class LaneDetector:
                 self.calibrated, self.previous = True, None
                 self.view.scale *= ROAD / measured
                 self.view.maps.clear()
-        lane.debug = {"top": top, "marks": marks, "road_share": road_share}
+        lane.debug = {"top": top, "marks": marks, "road_share": road_share, "parts": parts, "found": path[:end, :2]}
         return lane

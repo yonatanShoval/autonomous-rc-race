@@ -16,18 +16,28 @@
   },
 
   "detector": {
-    "min_confidence": 0.5
+    "min_confidence": 0.5,
+    "max_jump": 0.3,
+    "known_motion_cost": 1.0,
+    "known_motion_frames": 50
   },
 
   "controller": {
-    "look_ahead_cm": 11.0,
+    "look_ahead_cm": 5.0,
     "camera_to_rear_axle_cm": 2.5,
     "turning_diameter_left_cm": 18.0,
     "turning_diameter_right_cm": 18.0,
+    "delay_s": 0.23,
+    "speed_100_cm_s": 60.0,
+    "slow_down_before_cm": 15.0,
     "wheel_change_per_s": 400,
     "wheel_new_share": 0.7,
     "speed_min": 20,
     "speed_max": 35,
-    "stop_after_s": 0.5
+    "stop_after_s": 0.5,
+    "memory_stop_after_s": 2.0,
+    "path_max_sideways_cm": 2.5,
+    "wheelbase_cm": 4.2,
+    "line_smoothing_cm": 1.5
   }
 }
