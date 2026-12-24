@@ -1,0 +1,18 @@
+# Source videos (large, kept locally)
+videos/
+
+# Generated output videos, wherever they are saved
+*.mp4
+*.avi
+
+# Course material (kept locally)
+docs/assignment_original.pdf
+docs/assignment_hebrew.pdf
+docs/lecturer_car_control.py
+
+# Local assistant instructions
+CLAUDE.md
+
+# Python
+.venv/
+__pycache__/
