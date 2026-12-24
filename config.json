@@ -17,5 +17,17 @@
 
   "detector": {
     "min_confidence": 0.5
+  },
+
+  "controller": {
+    "look_ahead_cm": 11.0,
+    "camera_to_rear_axle_cm": 2.5,
+    "turning_diameter_left_cm": 18.0,
+    "turning_diameter_right_cm": 18.0,
+    "wheel_change_per_s": 400,
+    "wheel_new_share": 0.7,
+    "speed_min": 20,
+    "speed_max": 35,
+    "stop_after_s": 0.5
   }
 }
