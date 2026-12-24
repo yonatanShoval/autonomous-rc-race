@@ -1,0 +1,65 @@
+# Simulator settings. Lengths in cm, times in seconds, angles in degrees.
+# Values marked GUESS or REPORTED must be replaced after measuring our car.
+
+[car]
+profile = "default"                # "default" or "wide_turning", see below
+max_speed_cm_s = 60.0              # GUESS: speed at Speed = 100%
+speed_response_s = 0.20            # GUESS: time constant of the motor
+steering_response_s = 0.08         # GUESS: time constant of the steering
+length_cm = 7.0                    # GUESS
+width_cm = 3.0                     # GUESS
+wheelbase_cm = 4.2                 # GUESS
+
+# Turning diameter = circle drawn by the middle of the rear axle at full steering.
+[car_profiles.default]
+turning_diameter_left_cm = 18.0    # GUESS
+turning_diameter_right_cm = 18.0   # GUESS
+
+[car_profiles.wide_turning]        # one classmate's car (25-26 cm)
+turning_diameter_left_cm = 25.5    # REPORTED, measuring point unknown
+turning_diameter_right_cm = 25.5   # REPORTED, measuring point unknown
+
+[delay]
+command_s = 0.05                   # GUESS: computer -> car (UDP)
+video_s = 0.10                     # GUESS: camera -> computer (RTSP)
+
+[camera]
+# Fitted to the real FPV photo of the printed track in the assignment PDF
+# (17 matching points, average error about 4 of 905 pixels).
+width = 848
+height = 478
+fps = 25
+focal_px = 428.0
+height_cm = 2.5
+pitch_down_deg = 1.6
+roll_deg = 0.0                     # the real photo was tilted about 3.6 degrees
+distortion_k1 = 0.38               # wide lens; 0 = no distortion
+forward_cm = 2.5                   # GUESS: camera ahead of the rear axle
+blur_px = 0.8                      # softness of the picture, 0 = off
+noise = 2.5                        # brightness noise, 0 = off
+
+[rules]
+# TEMPORARY, waiting for an answer from the staff.
+# "one_wheel": out when any wheel leaves the road.
+# "whole_car": out only when all four wheels have left it.
+# Both are always measured; this only selects which one spoils a lap.
+off_track_rule = "one_wheel"
+
+# TEMPORARY, waiting for an answer from the staff.
+# "first_motion": lap 1 is timed from the first movement.
+# "start_line": lap 1 is timed from crossing the start line.
+clock_start = "first_motion"
+start_behind_line_cm = 6.0
+
+[tracks.printed]
+reverse_direction = false          # false = follow the arrows (to be confirmed)
+width_cm = 70.0                    # to be measured
+height_cm = 100.0                  # to be measured
+color_gain_bgr = [1.5, 1.25, 1.1]  # matched to the FPV photo in the assignment
+
+[tracks.board]
+reverse_direction = false
+lane_width_cm = 14.0               # GUESS
+width_cm = 120.0                   # GUESS
+height_cm = 80.0                   # GUESS
+color_gain_bgr = [1.0, 1.0, 1.0]
