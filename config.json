@@ -1,0 +1,21 @@
+{
+  "frame_width": 848,
+  "frame_height": 478,
+
+  "camera": {
+    "focal_px": 428.0,
+    "distortion_k1": 0.38,
+    "horizon_row": 235
+  },
+
+  "track": {
+    "road_width_cm": 11.4,
+    "road_width_in_camera_heights": "auto",
+    "line_polarity": "auto",
+    "calibration_frames": 12
+  },
+
+  "detector": {
+    "min_confidence": 0.5
+  }
+}
