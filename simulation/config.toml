@@ -63,3 +63,12 @@ lane_width_cm = 14.0               # GUESS
 width_cm = 120.0                   # GUESS
 height_cm = 80.0                   # GUESS
 color_gain_bgr = [1.0, 1.0, 1.0]
+
+# The lecturer's real board, traced from docs/track/board_real_reference.png.
+# Its right end is outside the photo, so that part is a GUESS.
+[tracks.board_real]
+reverse_direction = false          # GUESS: the way the car faces in the photo (clockwise)
+lane_width_cm = 11.0               # measured on the corrected photo, for this board size
+width_cm = 100.0                   # to be measured
+height_cm = 70.0                   # to be measured
+color_gain_bgr = [1.0, 1.0, 1.0]

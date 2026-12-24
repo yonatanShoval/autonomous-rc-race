@@ -2,6 +2,7 @@
 
     python simulation/drive.py            printed track
     python simulation/drive.py board      white board
+    python simulation/drive.py board_real the lecturer's board
 """
 import ctypes
 import math
@@ -78,7 +79,7 @@ def print_results(sim):
 
 def main():
     name = sys.argv[1] if len(sys.argv) > 1 else "printed"
-    if name not in ("printed", "board"):
+    if name not in ("printed", "board", "board_real"):
         sys.exit(__doc__)
     if sys.platform != "win32":
         sys.exit("Keyboard driving currently works on Windows only.")

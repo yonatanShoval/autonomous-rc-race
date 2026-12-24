@@ -77,7 +77,7 @@ class RaceTest(unittest.TestCase):
         return track, car, referee
 
     def test_laps_and_times(self):
-        for name in ("printed", "board"):
+        for name in ("printed", "board", "board_real"):
             with self.subTest(name):
                 track, _, referee = self.follow(name, 2)
                 self.assertEqual([clean for _, clean in referee.laps], [True, True])
@@ -106,7 +106,7 @@ class RaceTest(unittest.TestCase):
 
 class SimulatorTest(unittest.TestCase):
     def test_frame_and_video_delay(self):
-        for name in ("printed", "board"):
+        for name in ("printed", "board", "board_real"):
             sim = Simulator(name)
             for _ in range(15):
                 frame = sim.step(50, 60)
