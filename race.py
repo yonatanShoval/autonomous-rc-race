@@ -6,6 +6,7 @@
 
 Keys (click the video window first):
   Enter = drive    Space = STOP (works from any window)    Esc = quit
+  Up / Down = maximum speed 5% more / less, also while driving
   0 = calibrate again, only while stopped
 
 Calibration does not work on the checkered start line. Put the car on a straight
@@ -24,7 +25,7 @@ from time import perf_counter
 
 import numpy as np
 
-from car_link import (ENTER, ESC, SPACE, CarLink, check_config, load_car_config, open_stream,
+from car_link import (DOWN, ENTER, ESC, SPACE, UP, CarLink, check_config, load_car_config, open_stream,
                       space_pressed)
 from controller import Controller
 from lane_detector import LaneDetector
@@ -34,12 +35,13 @@ from output import draw_overlay
 
 HERE = Path(__file__).parent
 FIRST_MAX_SPEED = 5         # Speed %, very low on purpose
+SPEED_STEP = 5              # Speed %, for one press of Up or Down
 CALIBRATION_SECONDS = 5     # after this time without success: tell the user, and begin again
 CANNOT_CALIBRATE = ("CANNOT CALIBRATE. Move the car to a straight part",
                     "BEFORE the start line, not on the checkered squares.")
 
 
-def add_status(frame, status, details, keys="Enter = drive   SPACE = STOP   Esc = quit   0 = calibrate again"):
+def add_status(frame, status, details, keys="Enter = drive   SPACE = STOP   Up/Down = speed   Esc = quit   0 = calibrate again"):
     """Three rows at the bottom of the picture."""
     height = frame.shape[0]
     frame[height - 84:] //= 3
@@ -52,9 +54,10 @@ def add_status(frame, status, details, keys="Enter = drive   SPACE = STOP   Esc 
 def race(car_cfg, config, max_speed, folder, name, window,
          space=space_pressed, open_capture=open_stream):
     """Returns (number of processed frames, number of confident frames, recorder)."""
-    car_cfg = {**car_cfg, "max_speed_percent": min(max_speed, car_cfg["max_speed_percent"])}
+    highest = min(car_cfg["max_speed_percent"], config["controller"]["speed_max"])
+    max_speed = min(max_speed, highest)
+    car_cfg = {**car_cfg, "max_speed_percent": max_speed}      # CarLink also checks this limit
     check_config(car_cfg)
-    max_speed = car_cfg["max_speed_percent"]
     size = (config["frame_width"], config["frame_height"])
     detector, controller = LaneDetector(config), Controller(config)
     calibrated = failed = False
@@ -129,6 +132,10 @@ def race(car_cfg, config, max_speed, folder, name, window,
                     else:
                         message = "NOT READY: wait for video and calibration, then press Enter again"
                         message_until = perf_counter() + 3
+                elif key in (UP, DOWN):
+                    change = SPEED_STEP if key == UP else -SPEED_STEP
+                    max_speed = min(max(max_speed + change, SPEED_STEP), highest)
+                    car_cfg["max_speed_percent"] = max_speed
                 elif key == ord("0") and car.status != "driving":
                     car.stop("new calibration")
                     detector, controller = LaneDetector(config), Controller(config)

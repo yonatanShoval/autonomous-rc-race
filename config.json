@@ -9,7 +9,7 @@
   },
 
   "track": {
-    "road_width_cm": 11.4,
+    "road_width_cm": 10.5,
     "road_width_in_camera_heights": "auto",
     "line_polarity": "auto",
     "calibration_frames": 12
@@ -20,10 +20,10 @@
   },
 
   "controller": {
-    "look_ahead_cm": 11.0,
+    "look_ahead_cm": 14.0,
     "camera_to_rear_axle_cm": 2.5,
-    "turning_diameter_left_cm": 18.0,
-    "turning_diameter_right_cm": 18.0,
+    "turning_diameter_left_cm": 28.0,
+    "turning_diameter_right_cm": 21.5,
     "wheel_change_per_s": 400,
     "wheel_new_share": 0.7,
     "speed_min": 20,
