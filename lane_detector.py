@@ -30,6 +30,7 @@ class Lane:
     right: np.ndarray = None
     seen: tuple = (0.0, 0.0, 0.0)   # share of the line with dashes, left, right
     horizon: float = 0.0
+    calibrated: bool = False    # True once the road width is known
     debug: dict = field(default_factory=dict)
 
 
@@ -165,6 +166,7 @@ class LaneDetector:
         mx, my = mean(xs), mean(ys)
         a, b = mean(xs * xs) - mx * mx, mean(ys * ys) - my * my
         c = mean(xs * ys) - mx * my
+        small &= ~self._striped_barriers(small, area, mx, my, a, b, c, w)
         total = a + b + 1e-3        # (cos, sin) of twice the angle: a line has no sign
         along = np.stack([small, small * (a - b) / total, small * 2 * c / total], -1).astype(np.float32)
         half = (VIEW_W // 2, VIEW_H // 2)
@@ -174,6 +176,25 @@ class LaneDetector:
         limits = cv2.resize(limits, half, interpolation=cv2.INTER_AREA)
         limits = np.minimum(cv2.GaussianBlur(limits, (0, 0), 0.02 * w) * 1.8, 1)
         return dash, limits
+
+    @staticmethod
+    def _striped_barriers(small, area, mx, my, a, b, c, w):
+        """Dashes follow one another; the stripes of a painted barrier lie side
+        by side. Such a row of solid parallel stripes is a road limit."""
+        spread = 12 * np.sqrt(np.maximum(a * b - c * c, 0)) + 1     # area of a full rectangle
+        ids = np.flatnonzero(small & (area > 0.8 * spread) & (area > 0.003 * w * w))
+        found = np.zeros(len(small), bool)
+        if len(ids) < 3:
+            return found
+        angle = 0.5 * np.arctan2(2 * c[ids], (a - b)[ids])
+        dx, dy = mx[ids] - mx[ids][:, None], my[ids] - my[ids][:, None]
+        along = np.abs(dx * np.cos(angle)[:, None] + dy * np.sin(angle)[:, None])
+        across = np.abs(dy * np.cos(angle)[:, None] - dx * np.sin(angle)[:, None])
+        beside = (np.cos(2 * (angle - angle[:, None])) > 0.6) & \
+                 (along < 0.08 * w) & (across > 0.04 * w) & (across < 0.2 * w)
+        middle = beside.sum(1) >= 2         # a stripe with neighbors on both sides
+        found[ids] = middle | (beside & middle).any(1)
+        return found
 
     # ---------- search ----------
     def _score_maps(self, dash, limits, w):
@@ -349,10 +370,24 @@ class LaneDetector:
         first, end = (seen[0], min(seen[-1] + 2, len(path))) if len(seen) else (0, 2)
         back = np.arange(first, 0, -1)[:, None] * 0.1 * w
         path[:first, :2] = path[first, :2] - back * [np.sin(a[first]), -np.cos(a[first])]
-        center = path[:end, :2]
+        # The search is loose around the nearest dash: move the line to the middle of
+        # the dashes, and below the nearest one just continue straight.
         side = np.stack([np.cos(a), np.sin(a)], -1)
+        offsets = np.arange(-0.16, 0.17, 0.02) * w
+        near = self._look(dash[..., 0], x[:, None] + offsets * side[:, :1],
+                          y[:, None] + offsets * side[:, 1:])
+        on_dash = np.flatnonzero(near[:end].max(1) > 0.5)
+        if len(on_dash):
+            move = (near[on_dash] @ offsets) / near[on_dash].sum(1)
+            path[:, :2] += side * np.interp(np.arange(len(path)), on_dash, move)[:, None]
+            k = on_dash[0]
+            if first < k <= 6:
+                ahead = path[k + 2, :2] - path[k, :2]
+                back = np.arange(k, 0, -1)[:, None] * 0.1 * w
+                path[:k, :2] = path[k, :2] - back * ahead / np.linalg.norm(ahead)
+        center = path[:end, :2]
         lane = Lane(confidence, source, center, (path[:, :2] - side * left[:, None])[:end],
-                    (path[:, :2] + side * right[:, None])[:end], shares, horizon)
+                    (path[:, :2] + side * right[:, None])[:end], shares, horizon, self.calibrated)
         if confidence >= self.cfg["detector"]["min_confidence"]:
             self.previous, self.lost = center, 0
         else:
