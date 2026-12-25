@@ -44,6 +44,22 @@ speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
 command_s = 0.15
 video_s = 0.20
 
+[car_profiles.second_car]          # today's car, measured with measure_run.py on race_20261225_113206
+turning_diameter_left_cm = 32.0
+turning_diameter_right_cm = 27.0
+believed_diameter_left_cm = 28.0   # what config.json says
+believed_diameter_right_cm = 21.5
+steering_off_center = 1.5
+width_cm = 4.6
+steering_response_s = 0.05
+turn_drag_percent = 13.0           # GUESS that gives about 2 cm/s at Speed 20% and full wheel
+speed_points = [[0, 0], [15, 5], [20, 9], [25, 13], [30, 20], [100, 60]]
+believed_speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
+
+[car_profiles.second_car.delay]
+command_s = 0.12
+video_s = 0.18
+
 [delay]
 command_s = 0.05                   # GUESS: computer -> car (UDP)
 video_s = 0.10                     # GUESS: camera -> computer (RTSP)

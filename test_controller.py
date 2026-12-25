@@ -101,7 +101,7 @@ class ControllerTest(unittest.TestCase):
 
     def test_inner_side(self):
         bent = lane(0.008)
-        with_it = self.drive(bent, 0.04, use_path_planning=False)[1]
+        with_it = self.drive(bent, 0.04, use_path_planning=False, use_inner_side=True)[1]
         without = self.drive(bent, 0.04, use_path_planning=False, use_inner_side=False)[1]
         self.assertGreater(with_it.target[0], without.target[0])
 

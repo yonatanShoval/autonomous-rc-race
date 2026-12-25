@@ -69,6 +69,9 @@ def throttle_byte(speed, cfg):
     """0 = stop. Just above 0 = the lowest value that moves the car, 100 = throttle_full."""
     if not math.isfinite(speed):
         raise ValueError(f"Speed is not a number: {speed}")
+    if speed < 0 and cfg.get("reverse_max_percent", 0) > 0:     # race.py allows this for recovery only
+        lowest, full = cfg["throttle_reverse_lowest"], cfg["throttle_reverse_full"]
+        return round(lowest + min(-speed, cfg["reverse_max_percent"]) / 100 * (full - lowest))
     speed = min(speed, cfg["max_speed_percent"])
     if speed <= 0:
         return THROTTLE_STOP
@@ -89,6 +92,11 @@ def check_config(cfg):
     if lowest * full <= 0 or abs(lowest) > abs(full):
         raise ValueError("car_config.json: throttle_lowest_moving must be between 128 (stop) "
                          "and throttle_full, and not 128 itself")
+    if cfg.get("reverse_max_percent", 0) > 0:
+        back = [cfg[n] - THROTTLE_STOP for n in ("throttle_reverse_lowest", "throttle_reverse_full")]
+        if back[0] * lowest >= 0 or back[1] * lowest >= 0 or abs(back[0]) > abs(back[1]) or abs(back[1]) > 127:
+            raise ValueError("car_config.json: throttle_reverse_lowest and _full must be on the other side "
+                             "of 128 (stop) than throttle_lowest_moving")
     if not 0 <= cfg["max_speed_percent"] <= 100:
         raise ValueError("car_config.json: max_speed_percent must be from 0 to 100")
     if not 0 < cfg["stop_after_s"] <= 1:

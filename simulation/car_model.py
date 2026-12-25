@@ -25,7 +25,7 @@ class Car:
     def command(self, wheel, speed):
         """Send Wheel % (50 = straight) and Speed %. Arrives after the delay."""
         wheel = min(100.0, max(0.0, float(wheel)))
-        speed = min(100.0, max(0.0, float(speed)))
+        speed = min(100.0, max(-100.0, float(speed)))    # below 0 = backward
         self.queue.append((self.time + self.command_delay, wheel, speed))
 
     def update(self, dt):
@@ -36,7 +36,9 @@ class Car:
 
         # Motor and steering do not react instantly.
         points = c.get("speed_points", [[0, 0], [100, c["max_speed_cm_s"]]])
-        self.speed += (float(np.interp(speed, *zip(*points))) - self.speed) * \
+        power = max(abs(speed) - c.get("turn_drag_percent", 0) * self.steer ** 2, 0)
+        goal = math.copysign(float(np.interp(power, *zip(*points))), speed)
+        self.speed += (goal - self.speed) * \
             (1 - math.exp(-dt / c["speed_response_s"]))
         wheel = min(100.0, max(0.0, wheel + c["steering_off_center"]))
         self.steer += ((wheel - 50) / 50 - self.steer) * \

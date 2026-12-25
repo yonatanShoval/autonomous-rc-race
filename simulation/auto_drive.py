@@ -33,7 +33,7 @@ def make_config(sim_config, track, changes=()):
         key = f"turning_diameter_{side}_cm"
         config["controller"][key] = car.get(f"believed_diameter_{side}_cm", car[key])
     config["controller"]["delay_s"] = delay["command_s"] + delay["video_s"] + car["steering_response_s"]
-    config["controller"]["speed_points"] = car.get("speed_points", [[0, 0], [100, car["max_speed_cm_s"]]])
+    config["controller"]["speed_points"] = car.get("believed_speed_points") or car.get("speed_points", [[0, 0], [100, car["max_speed_cm_s"]]])
     camera = sim_config["camera"]       # the row of the horizon depends on how the camera is mounted
     config["camera"]["horizon_row"] = (camera["height"] - 1) / 2 \
         - camera["focal_px"] * np.tan(np.radians(camera["pitch_down_deg"]))
@@ -118,6 +118,7 @@ def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
                           "along_cm": round(sim.referee.s),
                           "side": "right" if sim.referee.offset > 0 else "left"})
         was_out = out
+        sim.controller = controller
         stopped = stopped + 1 if command.speed == 0 else 0
         if stop_when_out and sim.referee.out["whole_car"]:
             break
@@ -137,7 +138,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--start", type=float, metavar="CM", help="start this far after the start line")
     parser.add_argument("--reverse", action="store_true", help="drive in the other direction")
-    parser.add_argument("--profile", choices=["default", "wide_turning", "real_car", "real_car_worse"], help="which car to simulate")
+    parser.add_argument("--profile", choices=["default", "wide_turning", "real_car", "real_car_worse", "second_car"], help="which car to simulate")
     parser.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE",
                         help="change controller settings for this run only")
     parser.add_argument("--show", action="store_true")

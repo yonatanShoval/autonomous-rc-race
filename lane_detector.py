@@ -409,5 +409,5 @@ class LaneDetector:
                 self.calibrated, self.previous = True, None
                 self.view.scale *= ROAD / measured
                 self.view.maps.clear()
-        lane.debug = {"top": top, "marks": marks, "road_share": road_share}
+        lane.debug = {"top": top, "visible": visible, "marks": marks, "road_share": road_share}
         return lane

@@ -16,7 +16,7 @@ import numpy as np
 
 STEP = 2.0              # cm between two checked places of a drive
 CELL = 0.2              # cm, for the map of distances from the center line
-MAP_RIGHT, MAP_AHEAD, MAP_BACK = 40, 45, 10     # size of this map to each side, in cm
+MAP_RIGHT, MAP_AHEAD, MAP_BACK = 40, 45, 20     # size of this map to each side, in cm
 
 
 def move(points, place):
@@ -25,6 +25,21 @@ def move(points, place):
     d = points - (right, ahead)
     c, s = np.cos(angle), np.sin(angle)
     return np.stack([d[:, 0] * c - d[:, 1] * s, d[:, 0] * s + d[:, 1] * c], 1)
+
+
+def distance_map(line):
+    """Returns a function: how far is the place (x, y) from this line, in cm?"""
+    size = (int(2 * MAP_RIGHT / CELL), int((MAP_AHEAD + MAP_BACK) / CELL))
+    canvas = np.full(size[::-1], 255, np.uint8)
+    pixels = np.rint((line + (MAP_RIGHT, MAP_BACK)) / CELL).astype(np.int32)
+    cv2.polylines(canvas, [pixels], False, 0, 1)
+    far = cv2.distanceTransform(canvas, cv2.DIST_L2, 5) * CELL
+
+    def distance(px, py):
+        column = np.clip((px + MAP_RIGHT) / CELL, 0, size[0] - 1).astype(np.int32)
+        row = np.clip((py + MAP_BACK) / CELL, 0, size[1] - 1).astype(np.int32)
+        return far[row, column]
+    return distance
 
 
 class RoadMemory:
@@ -39,7 +54,7 @@ class RoadMemory:
         if self.line is not None:
             keep = time - self.seen < self.cfg["remember_s"]
             old, seen = move(self.line, moved)[keep], self.seen[keep]
-            keep = old[:, 1] > -8
+            keep = old[:, 1] > -self.cfg.get("remember_back_cm", 8)
             old, seen = old[keep], seen[keep]
             if len(old) < 2:
                 old = None
@@ -102,16 +117,7 @@ class PathPlanner:
         y = place[1] + np.cumsum(np.cos(middle), 0) * STEP
 
         # How far from the center line is every wheel?
-        size = (int(2 * MAP_RIGHT / CELL), int((MAP_AHEAD + MAP_BACK) / CELL))
-        canvas = np.full(size[::-1], 255, np.uint8)
-        pixels = np.rint((line + (MAP_RIGHT, MAP_BACK)) / CELL).astype(np.int32)
-        cv2.polylines(canvas, [pixels], False, 0, 1)
-        far = cv2.distanceTransform(canvas, cv2.DIST_L2, 5) * CELL
-
-        def distance(px, py):
-            column = np.clip((px + MAP_RIGHT) / CELL, 0, size[0] - 1).astype(np.int32)
-            row = np.clip((py + MAP_BACK) / CELL, 0, size[1] - 1).astype(np.int32)
-            return far[row, column]
+        distance = distance_map(line)
         c, s = np.cos(angle), np.sin(angle)
         half, front = cfg["car_width_cm"] / 2, cfg["wheelbase_cm"]
         wheels = np.maximum.reduce([distance(x + f * s + r * c, y + f * c - r * s)
