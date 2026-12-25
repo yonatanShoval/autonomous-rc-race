@@ -20,7 +20,7 @@
   },
 
   "controller": {
-    "look_ahead_cm": 7.0,
+    "look_ahead_cm": 10.0,
     "camera_to_rear_axle_cm": 2.5,
     "turning_diameter_left_cm": 28.0,
     "turning_diameter_right_cm": 21.5,
@@ -46,7 +46,7 @@
     "plan_end_weight": 0.3,
     "plan_calm_weight": 0.1,
 
-    "use_inner_side": true,
+    "use_inner_side": false,
     "inner_side_cm": 2.0,
     "inner_full_at": 0.5,
     "inner_blend_cm": 9.0,
@@ -55,8 +55,9 @@
     "use_offset_learning": true,
     "learn_per_cm_s": 1.0,
     "learn_max_wheel": 6.0,
-    "learn_max_bend": 0.03,
-    "learn_straight_cm": 14.0,
+    "learn_max_bend_cm": 0.4,
+    "learn_from_cm": 9.0,
+    "learn_to_cm": 20.0,
     "learn_min_confidence": 0.8
   }
 }

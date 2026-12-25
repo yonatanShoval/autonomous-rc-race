@@ -175,13 +175,19 @@ class Controller:
 
     def _learn_offset(self, line, confidence, time):
         """Integral term: slow, limited, and only on straight road with a sure detection."""
-        way, bend = self._bends(line)
-        straight = np.abs(bend[way < self.cfg["learn_straight_cm"]]).max() < self.cfg["learn_max_bend"]
-        if way[-1] < self.cfg["learn_straight_cm"] or not straight \
+        # Close to the car the camera sees no road, there the line is only a guess
+        near, far = self.cfg["learn_from_cm"], self.cfg["learn_to_cm"]
+        part = line[(line[:, 1] >= near) & (line[:, 1] <= far)]
+        if len(part) < 8 or line[-1, 1] < far:
+            return
+        slope, _ = np.polyfit(part[:, 1], part[:, 0], 1)
+        middle = np.polyval(np.polyfit(part[:, 1], part[:, 0], 1), part[:, 1])
+        straight = np.abs(part[:, 0] - middle).max() < self.cfg["learn_max_bend_cm"] and abs(slope) < 0.3
+        if not straight \
                 or confidence < self.cfg["learn_min_confidence"] \
                 or not self.sent_commands or self.sent_commands[-1][2] <= 0:    # it stands still
             return
-        beside = line[0, 0]                 # above 0: the line is to the right of the car
+        beside = part[0, 0]                 # above 0: the line is to the right of the car
         step = self.cfg["learn_per_cm_s"] * beside * min(time - self.last_time, 0.1)
         most = self.cfg["learn_max_wheel"]
         self.wheel_offset = float(np.clip(self.wheel_offset + step, -most, most))
