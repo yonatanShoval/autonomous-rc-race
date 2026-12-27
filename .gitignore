@@ -16,3 +16,6 @@ CLAUDE.md
 # Python
 .venv/
 __pycache__/
+
+# Images from the lecturer (kept locally)
+docs/track/

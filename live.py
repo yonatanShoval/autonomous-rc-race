@@ -63,7 +63,7 @@ class Result:
     """What the program decided for one frame."""
     number: int
     command: Command
-    frame: object       # the picture with the overlay
+    frame: object       # the picture with the overlay, or None: the recorder draws it
     draw: object        # function: draws the same overlay on another picture
 
 
@@ -76,14 +76,17 @@ class LiveRecorder:
       NAME.csv             time, frame, wheel, speed: one row per frame
 
     A frame that the detector skipped gets the command that was active then.
+    overlay_later: the overlay video is made in close(), after the drive, so the computer
+    is free for the steering.
     With size=None only the original video is saved.
     A problem with the disk does not stop the car: look at `error`."""
 
-    def __init__(self, folder, name, size=None):
+    def __init__(self, folder, name, size=None, overlay_later=False):
         self.folder, self.name, self.size = Path(folder), name, size
         self.folder.mkdir(parents=True, exist_ok=True)
         self.original_path = self.folder / f"{name}_original.avi"
         self.saved = self.dropped = 0
+        self.later = [] if overlay_later else None      # (command, draw) of every saved frame
         self.fps = self.error = None
         self._original = self._recorder = self._last = None
         self._start = []            # frames kept until the frame rate is known
@@ -110,6 +113,29 @@ class LiveRecorder:
         """Finish the files. Safe to call twice."""
         self._closing.set()
         self._thread.join(timeout=30)
+        if self.later and not self.error and not self._thread.is_alive():
+            self._make_overlay()
+
+    def _make_overlay(self):
+        """Read the original video again and draw on it. Ctrl+C skips the rest."""
+        print(f"Making the overlay video ({len(self.later)} frames). Ctrl+C = skip")
+        results, self.later = self.later, None
+        source = cv2.VideoCapture(str(self.original_path))
+        recorder = Recorder(self.folder, f"{self.name}_temporary", self.fps, self.size)
+        try:
+            for command, draw in results:
+                ok, image = source.read()
+                if not ok:
+                    break
+                image = fit(image, self.size)
+                recorder.video.write(draw(image) if draw else image)
+        except KeyboardInterrupt:
+            print("Skipped")
+        finally:
+            source.release()
+            recorder.close()
+            recorder.csv_path.unlink()
+            recorder.video_path.replace(self.folder / f"{self.name}_overlay.mp4")
 
     # ---------- the recorder thread ----------
     def _run(self):
@@ -155,7 +181,7 @@ class LiveRecorder:
         if not self._original.isOpened():
             raise OSError(f"cannot write {self.original_path}")
         if self.size:
-            self._recorder = Recorder(self.folder, self.name, self.fps, self.size)
+            self._recorder = Recorder(self.folder, self.name, self.fps, self.size, video=self.later is None)
         frames, self._start = self._start, []
         for frame in frames:
             self._add_frame(*frame)
@@ -178,18 +204,24 @@ class LiveRecorder:
             return
         self._write_pending(result.number)
         if self._pending and self._pending[0][0] == result.number:
-            number, time, _ = self._pending.popleft()
-            self._recorder.add(time, number, result.command, result.frame)
+            number, time, image = self._pending.popleft()
+            self._save(time, number, result.command, result.draw, image, result.frame)
         self._last = result
 
     def _write_pending(self, before=float("inf")):
         """Frames without a result of their own."""
         while self._pending and self._pending[0][0] < before:
             number, time, image = self._pending.popleft()
-            image, command = fit(image, self.size), Command()
-            if self._last:
-                image, command = self._last.draw(image), self._last.command
-            self._recorder.add(time, number, command, image)
+            last = self._last
+            self._save(time, number, last.command if last else Command(), last.draw if last else None, image)
+
+    def _save(self, time, number, command, draw, image, ready=None):
+        if self.later is not None:
+            self.later.append((command, draw))
+        elif ready is None:
+            image = fit(image, self.size)
+            ready = draw(image) if draw else image
+        self._recorder.add(time, number, command, ready)
 
 
 _handlers = []

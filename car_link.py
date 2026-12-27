@@ -10,7 +10,8 @@ In a program:
           ...
           car.drive(command.wheel, command.speed)  # must be called all the time
 
-A separate thread sends 20 packets per second. It sends STOP instead of the
+A separate thread sends 20 packets per second, and with `send_at_once` also every
+new command as soon as it is ready. It sends STOP instead of the
 command whenever something is wrong, even if the main program is stuck:
   - stop() was called, or Space was pressed (in any window). Needs start() again.
   - no new video frame for `stop_after_s`. Continues when video and drive() return,
@@ -22,6 +23,7 @@ import argparse
 import ctypes
 import json
 import math
+import os
 import socket
 import sys
 import threading
@@ -101,16 +103,38 @@ def check_config(cfg):
         raise ValueError("car_config.json: max_speed_percent must be from 0 to 100")
     if not 0 < cfg["stop_after_s"] <= 1:
         raise ValueError("car_config.json: stop_after_s must be above 0 and up to 1")
+    if cfg.get("video_mode", "normal") not in VIDEO_MODES:
+        raise ValueError(f"car_config.json: video_mode must be one of {', '.join(VIDEO_MODES)}")
     if type(cfg["continue_when_video_returns"]) is not bool:
         raise ValueError("car_config.json: continue_when_video_returns must be true or false")
 
 
 # ---------- Video ----------
 
-def open_stream(url):
+LOW_DELAY = "fflags;nobuffer|flags;low_delay|max_delay;0"
+VIDEO_MODES = {         # name: (ffmpeg options, decoder threads). Compare them with video_delay.py
+    "normal": (None, None),
+    "one_thread": (None, 1),            # several threads each hold back one frame
+    "low_delay": ("rtsp_transport;tcp|" + LOW_DELAY, 1),
+    "low_delay_udp": ("rtsp_transport;udp|" + LOW_DELAY, 1),
+}
+
+
+def open_stream(url, mode="normal"):
+    options, threads = VIDEO_MODES[mode]
+    os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
+    if options:
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = options
     # Without these limits a lost connection can block for 30 seconds
-    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000,
-                                                  cv2.CAP_PROP_READ_TIMEOUT_MSEC, 2000])
+    settings = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 2000]
+    if threads:
+        settings += [cv2.CAP_PROP_N_THREADS, threads]
+    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, settings)
+
+
+def stream_opener(cfg):
+    """open_stream with the video_mode of car_config.json."""
+    return lambda url: open_stream(url, cfg.get("video_mode", "normal"))
 
 
 class CarVideo:
@@ -213,7 +237,7 @@ class CarLink:
         self.sent = (cfg["steering_center"], THROTTLE_STOP)     # last bytes sent
         self.network_error = None
         self._wake, self._closing = threading.Event(), threading.Event()
-        self.video = video or CarVideo(cfg["video_url"], width, height)
+        self.video = video or CarVideo(cfg["video_url"], width, height, stream_opener(cfg))
         # Not a daemon: Python waits for this thread, so the last STOPs are always sent
         self._thread = threading.Thread(target=self._run, name="car control")
         self._thread.start()
@@ -244,6 +268,8 @@ class CarLink:
         command = steering_byte(wheel, self.cfg), throttle_byte(speed, self.cfg)
         with self._lock:
             self._command, self._command_time = command, perf_counter()
+        if self.cfg.get("send_at_once", False):
+            self._wake.set()
 
     def close(self):
         """Send the last STOP packets, then close the video. Safe to call twice."""
@@ -276,8 +302,10 @@ class CarLink:
                         self._command = None    # an old command must never come back
                     self.status = reason or "driving"
                     self._send(*(self._command or (self.cfg["steering_center"], THROTTLE_STOP)))
+                # A new command or stop() ends the waiting early
                 next_time = max(next_time + SEND_EVERY_S, perf_counter())
-                self._wake.wait(max(next_time - perf_counter(), 0))
+                if self._wake.wait(max(next_time - perf_counter(), 0)):
+                    next_time = perf_counter()
                 self._wake.clear()
         finally:
             self.status = "closed"

@@ -60,6 +60,19 @@ believed_speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
 command_s = 0.12
 video_s = 0.18
 
+[car_profiles.friday_car]          # the car of race_20261225_124219: circles and delay measured
+turning_diameter_left_cm = 32.0
+turning_diameter_right_cm = 27.0
+width_cm = 4.6
+steering_response_s = 0.05
+turn_drag_percent = 5.0            # GUESS
+speed_points = [[0, 0], [4, 0], [15, 14], [30, 37], [100, 60]]     # 13-19 cm/s at 15% was measured at the start
+believed_speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
+
+[car_profiles.friday_car.delay]    # together with the steering: 0.35 s
+command_s = 0.12
+video_s = 0.18
+
 [delay]
 command_s = 0.05                   # GUESS: computer -> car (UDP)
 video_s = 0.10                     # GUESS: camera -> computer (RTSP)

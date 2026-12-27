@@ -32,7 +32,6 @@ The track may change, so the solution should not depend on one specific track.
 
 **Not included**
 
-- Driving in reverse.
 - Human control during a race.
 
 ## Controls

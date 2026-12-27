@@ -46,11 +46,13 @@ class RoadMemory:
     def __init__(self, cfg):
         self.cfg = cfg
         self.line = self.seen = None    # points, and the time when each was last seen
+        self.joined = False             # the last picture continued the remembered road next to the car
 
-    def update(self, new, moved, time):
+    def update(self, new, moved, time, known_from=0):
         """new: center line in this picture, or None. moved: how far the car went since the
-        last picture. Returns the line from behind the car to the last known point."""
+        last picture. known_from: the points of `new` before this one are only a guess. Returns the line from behind the car to the last known point."""
         old = seen = None
+        self.joined = new is None
         if self.line is not None:
             keep = time - self.seen < self.cfg["remember_s"]
             old, seen = move(self.line, moved)[keep], self.seen[keep]
@@ -63,7 +65,7 @@ class RoadMemory:
             if old is not None:
                 # Next to the car nothing is really seen, so prefer the memory there
                 visible = np.flatnonzero(new[:, 1] > self.cfg["blind_cm"])
-                first = visible[0] if len(visible) else 0
+                first = min(max(visible[0] if len(visible) else 0, known_from), len(new) - 2)
                 for start in (True, False):
                     end = first if start else len(new) - 1
                     distance = np.hypot(*(old - new[end]).T)
@@ -71,6 +73,7 @@ class RoadMemory:
                     if distance[i] > 1.5:       # the memory does not fit the picture
                         continue
                     if start and i > 0:
+                        self.joined = True
                         before, before_seen = old[:i], seen[:i]
                         # close the small gap between them gradually
                         way = np.hypot(*(before - old[i]).T)

@@ -23,6 +23,10 @@ Additions, each with its own on/off setting in config.json:
   use_feed_forward        Steer as much as the road bends at the place where the car will be
                           when the command works. The point ahead only corrects errors.
   use_lap_memory          Learn from the last laps of this run (lap_memory.py).
+  use_racing_line         From lap 2: wide lines through the bends (lap_memory.py).
+  use_speed_control       Target speeds in cm/s, the power follows the measured speed
+                          (speed_control.py). Then turn power is not needed.
+  use_circle_learning     Learn the real turning circles from the video (turning_circle.py).
   use_recovery            When the road is lost: a short pulse backward (recovery.py).
   use_planned_reverse     Before a bend that is too sharp for the car: a planned drive backward.
 """
@@ -36,6 +40,8 @@ from lap_memory import LapMemory
 from motion import LiveSpeed, Odometer
 from path_planner import PathPlanner, RoadMemory
 from recovery import Recovery, ReversePlan
+from speed_control import SpeedControl
+from turning_circle import TurningCircle
 
 
 @dataclass
@@ -54,6 +60,7 @@ class Controller:
         self.cm = config["track"]["road_width_cm"] / ROAD    # cm in one bird's-eye pixel
         self.wheel, self.speed = 50.0, 0.0      # speed: without the extra power for turns
         self.max_speed = 100.0      # limit for the speed, also without that extra power
+        self.seen_way = 0.0         # cm driven then
         self.last_seen = None       # time of the last reliable detection
         self.last_time = 0.0        # time of the last frame
         self.sent_commands = deque()    # (time, wheel, speed), a little more than the delay
@@ -67,21 +74,30 @@ class Controller:
         self.road = None            # the remembered road around the car, points in cm
         self.push = 0.0             # more power, while the car almost stands in a turn
         self.driving_since = None
+        self.speeds = SpeedControl(self.cfg)
+        self.circle = TurningCircle(self.cfg)       # belongs to the car: kept in new_run
         self.laps = LapMemory(self.cfg, config["track"]["road_width_cm"] / 2)
         self.recovery = Recovery(self.cfg)
         self.reverse = ReversePlan(self.cfg, config["track"]["road_width_cm"] / 2, self._radius)
         self.last_reverse = None    # cm driven at the last planned drive backward
         self.need_reverse = 0       # pictures in a row that ask for one
         self.offset = 0.0           # cm from the center line, right is positive
+        self.unknown_until = 0.0    # cm driven, until then `offset` is not reliable
         self.sure_count = 0         # pictures in a row with a reliable road
 
     def new_run(self):
         """The car was put on the road again: forget what was learned in the last run."""
         self.wheel_offset = self.push = 0.0
         self.laps.new_run()
+        self.speeds.new_run()
         self.recovery.new_run()
         self.last_reverse, self.need_reverse = None, 0
         self.last_seen = None
+
+    def summary(self, time):
+        """Lines of text: the laps, and the time of each planned reverse."""
+        moves = [f"{'?' if took is None else f'{took:.1f}'} s, {back:.0f} cm" for _, took, back in self.recovery.moves]
+        return self.laps.summary(time) + "\nplanned reverses: " + ("; ".join(moves) or "none") + "\n" + self.circle.summary()
 
     def sent(self, time, wheel, speed):
         """Tell the controller what the car was really told to do (speed 0 = it stands)."""
@@ -93,9 +109,12 @@ class Controller:
         """One command per frame. `time` is in seconds."""
         sure = lane.calibrated and lane.center is not None and lane.confidence >= self.min_confidence
         line = self._to_car(lane.center) if sure else None
+        self.last_confidence = lane.confidence
         self._measure(lane, line, time)
         command = self._recover(sure, time) or self._decide(lane, line, time)
-        if command.speed > 0:
+        if command.speed > 0 and self.cfg["use_speed_control"] and command.state != "recovering":
+            command.speed = self._power(command, time)
+        elif command.speed > 0:
             command.speed = min(command.speed, self.max_speed) + self.turn_power(command.wheel)
         self.last_time = time
         return command
@@ -111,11 +130,14 @@ class Controller:
             self.live_speed.update(time, self.odometer.way, self.odometer.measured)
             if self.cfg["use_live_speed"]:
                 moved = tuple(self.odometer.last_step)
-        self.road = self.memory.update(line, moved, time)
+        self.road = self.memory.update(line, moved, time, 4 * lane.known_from)
         self._adapt_power(time)
         if self.odometer is None:
             return
-        direction = offset = None
+        # Beside the car only the memory knows the road. After a gap wait until it is known again
+        if not self.memory.joined or self.road is None:
+            self.unknown_until = self.odometer.way + self.cfg["blind_moving_cm"]
+        offset = None
         if self.road is not None and len(self.road) > 20:
             middle = (0.0, self.cfg["wheelbase_cm"] / 2)
             i = int(np.hypot(*(self.road - middle).T).argmin())
@@ -123,11 +145,21 @@ class Controller:
             angle = np.arctan2(b[0] - a[0], b[1] - a[1])
             near = self.road[i] - middle
             if np.hypot(*near) < 15 and 0 < i < len(self.road) - 1:
-                offset = float(-near[0] * np.cos(angle) + near[1] * np.sin(angle))
-                direction = float(self.odometer.place[2] + angle)
-                self.offset = offset
-        wheel, speed = self.sent_commands[-1][1:] if self.sent_commands else (50.0, 0.0)
-        self.laps.update(time, self.odometer.way, direction, offset, wheel, speed)
+                self.offset = float(-near[0] * np.cos(angle) + near[1] * np.sin(angle))
+                if self.odometer.way >= self.unknown_until:
+                    offset = self.offset
+        speed = self.sent_commands[-1][2] if self.sent_commands else 0.0
+        self.speeds.turned += self.odometer.last_step[2] if speed > 0 else 0.0
+        old_wheel, old_speed = self._sent_at(time - delay)
+        self.speeds.measure(self.live_speed.value, old_speed, self._sharp(old_wheel), min(time - self.last_time, 0.2))
+        self.circle.update(self.odometer.last_step, self.odometer.measured,
+                           (self._sent_at(time - delay - 0.05)[0] - 50 - self.wheel_offset) / 50, old_speed > 0)
+        if line is not None and lane.confidence >= 0.7 and len(line) > 30:
+            way, bends = self._bends(line)
+            way = way - way[int(np.hypot(*line.T).argmin())]
+            use = (line[:, 1] > self.cfg["blind_cm"]) & (way > 6) & (way < 24) & (way < way[-1] - 3)
+            self.laps.see_bends(way[use][::4], bends[use][::4], lane.confidence / way[use][::4])
+        self.laps.update(time, self.odometer.way, self.odometer.place, offset, speed)
 
     def _adapt_power(self, time):
         """The car almost stands although it was told to drive in a turn: more and more power."""
@@ -146,12 +178,44 @@ class Controller:
             change = step if real < slow else -2 * step if real > 1.5 * slow else 0.0
             self.push = float(np.clip(self.push + change, least, most))
 
+    def _sent_at(self, time):
+        """(wheel, speed) that was sent last before this time."""
+        for t, wheel, speed in reversed(self.sent_commands):
+            if t <= time:
+                return wheel, speed
+        return 50.0, 0.0
+
+    @staticmethod
+    def _sharp(wheel):
+        return float(np.clip((abs(wheel - 50) / 50 - 0.4) / 0.4, 0, 1))
+
+    def _power(self, command, time):
+        """Speed % that brings the car to the target speed for this place."""
+        speeds, step = self.speeds, min(time - self.last_time, 0.2)
+        real = self.live_speed.value
+        speed = max(real if real is not None else speeds.target, 0.0)
+        ahead, target = self.laps.ahead(), None
+        if ahead is not None and self.cfg["use_lap_memory"]:
+            target = speeds.for_road(*ahead, speed, seen_end=False)
+        elif self.road is not None and len(self.road) > 30:
+            way, bends = self._bends(self.road)
+            way = way - way[int(np.hypot(*self.road.T).argmin())]
+            use = (way >= 0) & (way < way[-1] - 2)
+            if use.sum() > 10:
+                target = speeds.for_road(way[use], bends[use], 1.0, speed)
+        if target is None or command.state == "holding":
+            target = speeds.targets()[1]
+        sharp = self._sharp(command.wheel)
+        return speeds.drive(target, real, sharp, step, self.max_speed + sharp * self.cfg["power_turn_extra"])
+
     def _recover(self, sure, time):
         """A command while the car is looking for the lost road, or None."""
         recovery, cfg = self.recovery, self.cfg
         self.sure_count = self.sure_count + 1 if sure else 0
         if not recovery.active and self._start_planned_reverse(sure, time):
             self.laps.recovered()
+        if self.odometer is not None:
+            recovery.watch(time, self.odometer.way, self.live_speed.value)
         if not (cfg["use_recovery"] or recovery.active) or self.odometer is None:
             return None
         if recovery.gave_up:
@@ -161,24 +225,43 @@ class Controller:
         way = self.odometer.way
         if not recovery.active:
             moving = self.sent_commands and self.sent_commands[-1][2] > 0
-            if sure or self.last_seen is None or not moving or time - self.last_seen < cfg["recovery_after_s"]:
+            if sure or self.last_seen is None or not moving or time - self.last_seen < cfg["recovery_after_s"] \
+                    or (self._remembers() and time - self.last_seen < 2.0):
                 return None
-            # the car is to the right of the road: the road is to the left
-            recovery.start(time, -self.offset, way)
+            recovery.start(time, self._next_bend() or -self.offset, way)
             self.laps.recovered()
+        planned = bool(recovery.planned)
         move = recovery.update(sure, time, way, self.live_speed.value)
         if move is None:
+            if planned:                         # the wheel is ready. If the road is hidden, wait for it a moment
+                self.last_seen = time
+                self.speeds.power = self.cfg["reverse_push_percent"]
+                return None
             self.last_seen = None               # begin again, without the old wheel
             return None
         self.wheel = move[0]
+        self.speed = self.cfg["speed_min"]
         return Command(*move, "stopped" if recovery.gave_up else "recovering")
+
+    def _next_bend(self, place=(0.0, 0.0, 0.0)):
+        """+1 when the next bend of the remembered road turns right, -1 left, 0 when there is none."""
+        if self.road is None or len(self.road) < 20:
+            return 0
+        way, bends = self._bends(self.road)
+        here = way[int(np.hypot(*(self.road - place[:2]).T).argmin())]
+        ahead = np.flatnonzero((way > here) & (np.abs(bends) > self.cfg["bend_from"] * 1.5))
+        if not len(ahead):
+            return 0
+        near = (way >= way[ahead[0]]) & (way < way[ahead[0]] + 6)
+        return 1 if bends[near].mean() > 0 else -1
 
     def _start_planned_reverse(self, sure, time):
         """True when the bend ahead cannot be finished between the lines, and going back helps."""
         cfg = self.cfg
         moving = self.sent_commands and self.sent_commands[-1][2] > 0
         if not cfg["use_planned_reverse"] or not sure or not moving or self.odometer is None \
-                or self.odometer.way < 15 or self.road is None:
+                or self.odometer.way < max(15, self.unknown_until) or self.road is None \
+                or self.last_confidence < 0.7:
             return False
         way = self.odometer.way
         if self.last_reverse is not None and way < self.last_reverse + cfg["reverse_again_cm"]:
@@ -188,13 +271,14 @@ class Controller:
         place = self._motion(time - delay, time)
         speed = self._real_speed(self.sent_commands[-1][2], self.wheel)
         more, bend = speed * delay / 2, float(self._curvature(self.wheel))
-        place = (place[0] + more * np.sin(place[2]), place[1] + more * np.cos(place[2]), place[2] + more * bend)
-        plan = self.reverse.plan(self.road, place)
+        stands = (place[0] + more * np.sin(place[2]), place[1] + more * np.cos(place[2]), place[2] + more * bend)
+        side = self._next_bend(place)
+        plan = self.reverse.plan(self.road, place, stands, side) if side else None
         self.need_reverse = self.need_reverse + 1 if plan else 0
         if self.need_reverse < cfg["reverse_sure_frames"]:
             return False
         self.need_reverse, self.last_reverse = 0, way
-        self.recovery.start(time, -self.offset, way, plan)
+        self.recovery.start(time, side, way, plan, speed)
         return True
 
     def turn_power(self, wheel):
@@ -219,7 +303,10 @@ class Controller:
             if plan:
                 wheel, target, path = plan[0], None, self._to_view(plan[1])
             else:
-                aim = self._inner_side(line) if self.cfg["use_inner_side"] else line
+                # The remembered road also knows the part next to the car, which the camera cannot see
+                joined = self.cfg["use_live_speed"] and self.memory.joined and self.road is not None
+                aim = self.road if joined else line
+                aim = self._inner_side(aim) if self.cfg["use_inner_side"] else aim
                 road = self.road
                 if self.cfg["use_lap_memory"]:
                     aim, road = self._shifted(aim), None if road is None else self._shifted(road)
@@ -228,10 +315,15 @@ class Controller:
                 wheel, target, path = self._steer(goal, place, bend), tuple(self._to_view(goal)), None
             self._turn_wheel(wheel, time)
             self.last_seen = time
+            self.seen_way = self.odometer.way if self.odometer is not None else 0.0
             self.speed = self._choose_speed(lane.confidence)
             return Command(self.wheel, self.speed, "driving", target, path)
         if self.last_seen is None:
             return Command()
+        if self._remembers():
+            goal = self._target(self._shifted(self.road) if self.cfg["use_lap_memory"] else self.road, place)
+            self._turn_wheel(self._steer(goal, place), time)
+            return Command(self.wheel, self.cfg["speed_min"], "holding", tuple(self._to_view(goal)))
         # No reliable lane: follow the plan on the remembered road, or keep the wheel.
         # Slow down, and stop after a short time.
         if time - self.last_seen >= self.cfg["stop_after_s"] - 1e-6:
@@ -239,6 +331,15 @@ class Controller:
         if plan:
             self._turn_wheel(plan[0], time)
         return Command(self.wheel, min(self.speed, self.cfg["speed_min"]), "holding")
+
+    def _remembers(self):
+        """The road is hidden, for example behind a sharp bend, but it was seen a few cm ago:
+        drive on by the remembered road, for blind_drive_cm at most."""
+        if not self.cfg["blind_drive_cm"] or not self.cfg["use_live_speed"] or self.odometer is None \
+                or self.road is None or len(self.road) < 20:
+            return False
+        ahead = np.hypot(*np.diff(self.road, axis=0).T)[int(np.hypot(*self.road.T).argmin()):].sum()
+        return self.odometer.way - self.seen_way < self.cfg["blind_drive_cm"] and ahead > 10
 
     def _turn_wheel(self, wheel, time):
         """Add the learned offset, and do not let one bad frame jerk the wheel."""
@@ -326,6 +427,10 @@ class Controller:
         live = self.live_speed.value
         if speed > 0 and self.cfg["use_live_speed"] and live is not None:
             return max(live, 0.0)
+        if self.cfg["use_speed_control"]:
+            sharp = self._sharp(wheel)
+            ratio = self.speeds.ratio[0] * (1 - sharp) + self.speeds.ratio[1] * sharp
+            return np.sign(speed) * self._cm_per_s(abs(speed)) * ratio
         # The extra power only replaces what the turn takes, it does not make the car faster
         return np.sign(speed) * self._cm_per_s(max(abs(speed) - self.turn_power(wheel), 0))
 
@@ -333,10 +438,10 @@ class Controller:
         return float(np.interp(speed, *zip(*self.cfg["speed_points"])))
 
     def _radius(self, right):
-        """The smallest circle the car can drive, to this side. It was measured at a higher
-        speed than we race at, so assume that the car turns a little less than measured."""
-        measured = self.cfg["turning_diameter_right_cm" if right else "turning_diameter_left_cm"] / 2
-        return measured * self.cfg["turning_margin"]
+        """The smallest circle the car can drive, to this side. Until it is measured in this
+        run, assume that the car turns less than config.json says."""
+        margin = self.cfg["turning_margin_known" if self.circle.known(bool(right)) else "turning_margin"]
+        return self.circle.diameter[bool(right)] / 2 * margin
 
     def _curvature(self, wheel):
         return (wheel - 50) / 50 / np.where(np.asarray(wheel) > 50, self._radius(True), self._radius(False))
@@ -385,7 +490,7 @@ class Controller:
     def _target(self, line, place):
         """The point of the line at the look-ahead distance from the place of the car."""
         distance = np.hypot(line[:, 0] - place[0], line[:, 1] - place[1])
-        far = np.flatnonzero(distance >= self.cfg["look_ahead_cm"])
+        far = np.flatnonzero(distance >= self.cfg["look_ahead_cm"] + self.cfg["look_ahead_s"] * max(self.live_speed.value or 0, 0))
         # after the prediction, the start of the line can be far behind the car
         far = far[far > distance.argmin()]
         return line[far[0] if len(far) else -1]
@@ -396,13 +501,13 @@ class Controller:
         dx, dy = goal[0] - right, goal[1] - ahead
         side = dx * np.cos(angle) - dy * np.sin(angle)
         curvature = 2 * side / max(dx ** 2 + dy ** 2, 1.0) + bend
-        return float(np.clip(50 + 50 * curvature * self._radius(curvature > 0), 0, 100))
+        return float(np.clip(50 + 50 * curvature * self.circle.diameter[bool(curvature > 0)] / 2 * self.cfg["turning_margin"], 0, 100))
 
     def _choose_speed(self, confidence):
         """Fast only when the wheel is almost straight and the detection is good."""
         slow, fast = self.cfg["speed_min"], self.cfg["speed_max"]
         straight = 1 - abs(self.wheel - 50) / 50
         sure = np.clip((confidence - self.min_confidence) / (0.9 - self.min_confidence), 0, 1)
-        if self.cfg["use_lap_memory"]:
-            return min(self.laps.speed(), slow if sure < 0.5 else 100.0)
+        if self.cfg["use_speed_control"]:
+            return slow                     # above 0 = drive. _power decides how much
         return float(slow + (fast - slow) * min(straight, sure))

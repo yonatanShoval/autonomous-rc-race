@@ -34,26 +34,33 @@ def draw_overlay(image, lane, command, view):
 class Recorder:
     """Writes one video frame and one CSV row for every original frame."""
 
-    def __init__(self, folder, name, fps, size):
+    def __init__(self, folder, name, fps, size, video=True):
+        """video=False: only the CSV."""
         Path(folder).mkdir(parents=True, exist_ok=True)
         self.video_path = Path(folder) / f"{name}_overlay.mp4"
         self.csv_path = Path(folder) / f"{name}.csv"
-        # H.264 plays on phones; Windows has a built-in encoder. Elsewhere use MPEG-4.
-        self.video = cv2.VideoWriter(str(self.video_path), cv2.CAP_MSMF,
-                                     cv2.VideoWriter_fourcc(*"avc1"), fps, size)
-        if not self.video.isOpened():
-            print("No H.264 encoder found, saving as MPEG-4 (may not play on phones)")
-            self.video = cv2.VideoWriter(str(self.video_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
-        if not self.video.isOpened():
-            raise OSError(f"Cannot write video: {self.video_path}")
         self.file = open(self.csv_path, "w", newline="")
         self.rows = csv.writer(self.file)
         self.rows.writerow(["time", "frame", "wheel", "speed"])
+        self.video = self._open_video(fps, size) if video else None
+
+    def _open_video(self, fps, size):
+        # H.264 plays on phones; Windows has a built-in encoder. Elsewhere use MPEG-4.
+        video = cv2.VideoWriter(str(self.video_path), cv2.CAP_MSMF,
+                                cv2.VideoWriter_fourcc(*"avc1"), fps, size)
+        if not video.isOpened():
+            print("No H.264 encoder found, saving as MPEG-4 (may not play on phones)")
+            video = cv2.VideoWriter(str(self.video_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+        if not video.isOpened():
+            raise OSError(f"Cannot write video: {self.video_path}")
+        return video
 
     def add(self, time, number, command, frame):
         self.rows.writerow([f"{time:.3f}", number, f"{command.wheel:.1f}", f"{command.speed:.1f}"])
-        self.video.write(frame)
+        if self.video is not None:
+            self.video.write(frame)
 
     def close(self):
-        self.video.release()
+        if self.video is not None:
+            self.video.release()
         self.file.close()

@@ -37,8 +37,9 @@ class ControllerTest(unittest.TestCase):
         self.assertLess(right.speed, straight.speed)
 
     def test_separate_steering_limits(self):
-        self.controller.cfg["turning_diameter_left_cm"] = 36.0
-        self.controller.cfg["turning_diameter_right_cm"] = 18.0
+        config = json.loads(json.dumps(CONFIG))
+        config["controller"].update(turning_diameter_left_cm=36.0, turning_diameter_right_cm=18.0)
+        self.controller = Controller(config)
         left = self.controller.update(lane(-0.001), 0).wheel
         self.controller.last_seen = None
         right = self.controller.update(lane(0.001), 0).wheel

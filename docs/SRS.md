@@ -13,7 +13,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 
 **Included:** lane detection, a controller, a simulator, the connection to the real car, a simple web app for a phone, and recordings of every race.
 
-**Not included:** driving in reverse, human control during a race, and avoiding obstacles or other cars.
+**Not included:** human control during a race, and avoiding obstacles or other cars.
 
 | User | Needs |
 |---|---|

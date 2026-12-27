@@ -28,6 +28,7 @@ class Lane:
     center: np.ndarray = None   # points (x, y) in the bird's-eye view, near to far
     left: np.ndarray = None     # same, None where the edge was not seen
     right: np.ndarray = None
+    known_from: int = 0         # points of `center` before this one were not seen: straight continuation
     seen: tuple = (0.0, 0.0, 0.0)   # share of the line with dashes, left, right
     horizon: float = 0.0
     calibrated: bool = False    # True once the road width is known
@@ -108,6 +109,7 @@ class LaneDetector:
         track = config["track"]
         self.view = BirdsEye(config["frame_width"], config["frame_height"], config["camera"])
         self.horizon = HorizonTracker(config["camera"]["horizon_row"])
+        self.beam = self.BEAM_START, self.BEAM      # smaller after the calibration, it saves about 7 ms
         self.polarity = {"auto": 0, "dark": -1, "light": 1}[track["line_polarity"]]
         width = track["road_width_in_camera_heights"]
         self.calibrated = width != "auto"
@@ -122,6 +124,16 @@ class LaneDetector:
         self.road_level = self.contrast = None
         self.previous = None        # last reliable center line
         self.lost = 0
+
+    def prepare(self):
+        """While the car stands: compute one more map for another horizon row. A new map takes
+        about 30 ms, and while driving this would delay the steering."""
+        if self.calibrated:
+            normal = int(round(self.horizon.normal / 2))
+            for key in sorted(range(normal - 10, normal + 16), key=lambda k: abs(k - normal)):
+                if key not in self.view.maps:
+                    self.view.warp(np.zeros((self.view.h, self.view.w, 3), np.uint8), key * 2)
+                    return
 
     # ---------- marks ----------
     def _find_marks(self, top, visible):
@@ -263,7 +275,7 @@ class LaneDetector:
             order = np.argsort(s)
             key = ((iy[order] // 2) * cols + ix[order] // 2) * 36 + direction[order] % 36
             self.table[key] = order
-            beam = self.BEAM_START if number < 9 else self.BEAM   # the first steps are blind
+            beam = self.beam[0] if number < 9 else self.beam[1]   # the first steps are blind
             order = order[self.table[key] == order][:-beam - 1:-1]
             x, y, a, bend, score = nx[order], ny[order], na[order], nb[order], s[order]
             history.append((x, y, a, parent[order]))
@@ -377,6 +389,7 @@ class LaneDetector:
         near = self._look(dash[..., 0], x[:, None] + offsets * side[:, :1],
                           y[:, None] + offsets * side[:, 1:])
         on_dash = np.flatnonzero(near[:end].max(1) > 0.5)
+        known_from = int(first)
         if len(on_dash):
             move = (near[on_dash] @ offsets) / near[on_dash].sum(1)
             path[:, :2] += side * np.interp(np.arange(len(path)), on_dash, move)[:, None]
@@ -385,9 +398,10 @@ class LaneDetector:
                 ahead = path[k + 2, :2] - path[k, :2]
                 back = np.arange(k, 0, -1)[:, None] * 0.1 * w
                 path[:k, :2] = path[k, :2] - back * ahead / np.linalg.norm(ahead)
+                known_from = int(k)
         center = path[:end, :2]
         lane = Lane(confidence, source, center, (path[:, :2] - side * left[:, None])[:end],
-                    (path[:, :2] + side * right[:, None])[:end], shares, horizon, self.calibrated)
+                    (path[:, :2] + side * right[:, None])[:end], known_from, shares, horizon, self.calibrated)
         if confidence >= self.cfg["detector"]["min_confidence"]:
             self.previous, self.lost = center, 0
         else:

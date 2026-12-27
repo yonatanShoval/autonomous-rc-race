@@ -11,6 +11,7 @@
 Keys (click the video window first):
   Enter = drive    Space = STOP (works from any window)    Esc = quit
   Up / Down = maximum speed 5% more / less, also while driving
+              with --method memory: both target speeds (cm/s) 10% more / less
   0 = calibrate again, only while stopped
 
 Calibration does not work on the checkered start line. Put the car on a straight
@@ -22,16 +23,18 @@ In the CSV, Speed is 0 whenever the car was told to stop.
 """
 import argparse
 import json
+import threading
 from collections import deque
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, sleep
+from types import SimpleNamespace
 
 import numpy as np
 
-from car_link import (DOWN, ENTER, ESC, SPACE, UP, CarLink, check_config, load_car_config, open_stream,
-                      space_pressed)
+from car_link import (DOWN, ENTER, ESC, SPACE, UP, CarLink, check_config, load_car_config, space_pressed,
+                      stream_opener)
 from controller import Controller
 from lane_detector import LaneDetector
 from live import (GRAY, GREEN, RED, LiveRecorder, RecordedVideo, Result, Window,
@@ -41,13 +44,15 @@ from output import draw_overlay
 HERE = Path(__file__).parent
 FIRST_MAX_SPEED = 5         # Speed %, very low on purpose
 SPEED_STEP = 5              # Speed %, for one press of Up or Down
+WINDOW_EVERY_S = 0.05       # the window needs fewer pictures than the steering
 METHODS = {                 # what each method changes in config.json
     "new": {},
     "old": {"look_ahead_cm": 14.0, "turning_margin": 1.0, "use_delay_compensation": False,
             "use_offset_learning": True},
 }
-# On top of old or new. use_planned_reverse is not here yet: it is not tested enough
-MEMORY = {"use_live_speed": True, "use_turn_power": True, "use_lap_memory": True, "use_recovery": True}
+# On top of old or new.
+MEMORY = {"use_live_speed": True, "use_speed_control": True, "use_lap_memory": True,
+          "use_recovery": True, "use_planned_reverse": True}
 
 
 def choose_method(config, method, base="new", changes=()):
@@ -80,13 +85,15 @@ def add_status(frame, status, details, keys="Enter = drive   SPACE = STOP   Up/D
 
 
 def race(car_cfg, config, max_speed, folder, name, window,
-         space=space_pressed, open_capture=open_stream, seconds=None):
+         space=space_pressed, open_capture=None, seconds=None):
     """Returns (number of processed frames, number of confident frames, recorder).
     seconds: stop the car this long after it first moves."""
     highest = min(car_cfg["max_speed_percent"], config["controller"]["speed_max"])
     max_speed = min(max_speed, highest)
     # The extra power in sharp turns comes on top of the maximum speed, up to the car's own limit
     extra = config["controller"]["turn_power_max"] if config["controller"]["use_turn_power"] else 0
+    if config["controller"]["use_speed_control"]:
+        extra = config["controller"]["power_turn_extra"]
     car_limit = car_cfg["max_speed_percent"]
     car_cfg = {**car_cfg, "max_speed_percent": min(max_speed + extra, car_limit)}   # checked again by CarLink
     if config["controller"]["use_recovery"] or config["controller"]["use_planned_reverse"]:
@@ -94,123 +101,182 @@ def race(car_cfg, config, max_speed, folder, name, window,
     check_config(car_cfg)
     size = (config["frame_width"], config["frame_height"])
     detector, controller = LaneDetector(config), Controller(config)
-    calibrated = failed = False
-    calibration_began = None            # video time of its first frame
-    frames = sure = 0
-    clock_start = clock_end = way_start = None      # video times of this run, and cm driven
+    apart = car_cfg.get("steer_apart", False)
+    lock = threading.Lock()             # the steering and the keys never change things together
+    quit_steering, crashed = threading.Event(), []
+    now = SimpleNamespace(calibrated=False, failed=False, calibration_began=None, frames=0, sure=0, time=0.0,
+                          clock_start=None, clock_end=None, way_start=None,     # video times of this run, and cm driven
+                          detector=detector, controller=controller, max_speed=max_speed,
+                          picture=None, draw=None, window_alive=perf_counter())
     summaries = []
+    finished, work = deque(maxlen=30), deque(maxlen=30)     # times, for the FPS; seconds for one frame
 
     def end_run():
         """Keep the summary of the laps since the last Enter."""
-        if clock_start is not None:
-            summaries.append(controller.laps.summary(clock_end if clock_end is not None else time))
+        if now.clock_start is not None:
+            summaries.append(now.controller.summary(now.clock_end if now.clock_end is not None else now.time))
             print(f"\n{summaries[-1]}")
-    finished = deque(maxlen=30)         # times, for the FPS
+
+    def new_calibration():
+        now.detector, now.controller = LaneDetector(config), Controller(config)
+        now.controller.speeds.scale = scale[0]
+
+    def steer(car, number, time, image):
+        """One frame: detection, control, command. Drawing and saving are done elsewhere."""
+        began = perf_counter()
+        image = fit(image, size)
+        now.time = time
+        lane = now.detector.detect(image)
+        now.calibrated = lane.calibrated
+        if now.calibrated:
+            now.failed = False
+        elif now.calibration_began is None:
+            now.calibration_began = time
+        elif time - now.calibration_began > CALIBRATION_SECONDS:
+            # Forget what was measured in the bad place
+            now.failed, now.calibration_began = True, None
+            new_calibration()
+        controller = now.controller
+        controller.max_speed = now.max_speed
+        command = controller.update(lane, time)
+        command.speed = min(command.speed, car_cfg["max_speed_percent"])
+        car.drive(command.wheel, command.speed)
+        work.append(perf_counter() - began)
+
+        now.frames += 1
+        now.sure += lane.confidence >= config["detector"]["min_confidence"]
+        finished.append(perf_counter())
+        fps = (len(finished) - 1) / max(finished[-1] - finished[0], 1e-6)
+        status = car.status
+        if status != "driving":
+            command = replace(command, speed=0.0)
+            now.detector.prepare()
+        controller.sent(time, command.wheel, command.speed)
+        if status == "driving" and controller.odometer is not None:
+            if now.way_start is None:
+                now.way_start = controller.odometer.way
+            if now.clock_start is None and abs(controller.odometer.way - now.way_start) > 0.5:
+                now.clock_start = time
+        ran = 0.0 if now.clock_start is None else (time if now.clock_end is None else now.clock_end) - now.clock_start
+        if seconds and now.clock_end is None and ran >= seconds:
+            car.stop("time is over")
+            now.clock_end = time
+        clock = f"{ran:5.1f} s" + (f" / {seconds:g}" if seconds else "") \
+            + f"   lap {len(controller.laps.laps) + 1}"
+        if config["controller"]["use_lap_memory"] and controller.laps.length:
+            clock += "  place " + ("?" if controller.laps.place is None else f"{controller.laps.place:.0f}")
+        real = controller.live_speed.value
+        details = (f"confidence {lane.confidence:.2f}   {fps:.0f} FPS (video {car.video.fps:.0f}), {1000 * np.mean(work):.0f} ms   "
+                   f"max power {now.max_speed:g}%   real speed {'?' if real is None else f'{real:.0f}'} cm/s")
+        if config["controller"]["use_speed_control"]:
+            straight, bend = controller.speeds.targets()
+            details += f", target {controller.speeds.target:.0f} ({straight:.0f} / {bend:.0f})"
+        shown = (replace(lane, debug={}), command, now.detector.view, status.upper(), details, clock)
+
+        def draw(picture):
+            picture = draw_overlay(picture, *shown[:3])
+            write(picture, shown[5], 350, 30, GREEN, 0.8, 2)
+            return add_status(picture, *shown[3:5])
+        now.picture, now.draw = image, draw
+        recorder.add_result(Result(number, command, None, draw))
+
+    def steering_thread(car):
+        try:
+            while not quit_steering.is_set():
+                received = car.video.read(timeout=0.03)
+                if received is None:
+                    continue
+                if perf_counter() - now.window_alive > 1.0 and car.status == "driving":
+                    car.stop("window is stuck")         # then the keys do not work either
+                with lock:
+                    steer(car, *received)
+        except BaseException as error:
+            crashed.append(error)
+            car.stop("program error")
+
+    scale = [1.0]                       # Up / Down with speed control: both target speeds
     message, message_until = "", 0.0
     screen = np.zeros((size[1], size[0], 3), np.uint8)
-
-    recorder = LiveRecorder(folder, name, size)
+    recorder = LiveRecorder(folder, name, size, overlay_later=car_cfg.get("overlay_later", False))
     finish_when_window_closes(recorder)
+    steering = None
     try:
-        video = RecordedVideo(car_cfg["video_url"], recorder.add_frame, open_capture)
+        video = RecordedVideo(car_cfg["video_url"], recorder.add_frame, open_capture or stream_opener(car_cfg))
         with CarLink(car_cfg, video, space=space) as car:
-            while True:
-                received = car.video.read(timeout=0.03)
-                if received is not None:
-                    number, time, image = received
-                    image = fit(image, size)
-                    lane = detector.detect(image)
-                    calibrated = lane.calibrated
-                    if calibrated:
-                        failed = False
-                    elif calibration_began is None:
-                        calibration_began = time
-                    elif time - calibration_began > CALIBRATION_SECONDS:
-                        # Forget what was measured in the bad place
-                        failed, calibration_began = True, None
-                        detector, controller = LaneDetector(config), Controller(config)
-                    controller.max_speed = max_speed
-                    command = controller.update(lane, time)
-                    command.speed = min(command.speed, car_cfg["max_speed_percent"])
-                    car.drive(command.wheel, command.speed)
-
-                    frames += 1
-                    sure += lane.confidence >= config["detector"]["min_confidence"]
-                    finished.append(perf_counter())
-                    fps = (len(finished) - 1) / max(finished[-1] - finished[0], 1e-6)
-                    status = car.status
-                    if status != "driving":
-                        command = replace(command, speed=0.0)
-                    controller.sent(time, command.wheel, command.speed)
-                    if status == "driving" and controller.odometer is not None:
-                        if way_start is None:
-                            way_start = controller.odometer.way
-                        if clock_start is None and abs(controller.odometer.way - way_start) > 0.5:
-                            clock_start = time
-                    ran = 0.0 if clock_start is None else (time if clock_end is None else clock_end) - clock_start
-                    if seconds and clock_end is None and ran >= seconds:
-                        car.stop("time is over")
-                        clock_end = time
-                    clock = f"{ran:5.1f} s" + (f" / {seconds:g}" if seconds else "") \
-                        + f"   lap {len(controller.laps.laps) + 1}"
-                    if config["controller"]["use_lap_memory"] and controller.laps.length:
-                        clock += "  place " + ("?" if controller.laps.place is None else f"{controller.laps.place:.0f}")
-                    details = (f"confidence {lane.confidence:.2f}   {fps:.0f} FPS (video {car.video.fps:.0f})   "
-                               f"max speed {max_speed:g}%")
-
-                    def draw(picture, now=(lane, command, detector.view, status.upper(), details, clock)):
-                        picture = draw_overlay(picture, *now[:3])
-                        write(picture, now[5], 350, 30, GREEN, 0.8, 2)
-                        return add_status(picture, *now[3:5])
-                    screen = draw(image)
-                    recorder.add_result(Result(number, command, screen, draw))
-                    shown = screen
-                elif car.video.age() > car_cfg["stop_after_s"]:
-                    waiting = "NO VIDEO YET" if not frames else "VIDEO LOST"
-                    shown = add_status(screen // 2, waiting, "Is this computer on the car's WiFi? "
-                                       "Trying again. Help: python car_tools.py check")
-
-                problem = recorder.error or car.network_error
-                if perf_counter() < message_until:
-                    problem = message
-                if failed or problem:
-                    shown = shown.copy()
-                if failed:
-                    for i, line in enumerate(CANNOT_CALIBRATE):
-                        write(shown, line, 10, 160 + 34 * i, RED, 0.85, 2)
-                if problem:
-                    write(shown, problem, 10, 110, RED, 0.6, 2)
-                key = window.show(shown)
-                if key == ESC:
-                    break
-                elif key == SPACE:
-                    car.stop("Space")
-                elif key == ENTER:
-                    if calibrated and car.video.age() < car_cfg["stop_after_s"]:
-                        if car.status != "driving":
-                            end_run()
-                            clock_start = clock_end = way_start = None
-                            controller.new_run()
-                        car.start()
+            if apart:
+                steering = threading.Thread(target=steering_thread, args=(car,), name="steering", daemon=True)
+                steering.start()
+            try:
+                while True:
+                    now.window_alive = perf_counter()
+                    if crashed:
+                        raise crashed[0]
+                    if not apart:
+                        received = car.video.read(timeout=0.03)
+                        if received is not None:
+                            steer(car, *received)
+                    draw, now.draw = now.draw, None
+                    if draw is not None:
+                        shown = screen = draw(now.picture)
+                    elif car.video.age() > car_cfg["stop_after_s"]:
+                        waiting = "NO VIDEO YET" if not now.frames else "VIDEO LOST"
+                        shown = add_status(screen // 2, waiting, "Is this computer on the car's WiFi? "
+                                           "Trying again. Help: python car_tools.py check")
                     else:
-                        message = "NOT READY: wait for video and calibration, then press Enter again"
-                        message_until = perf_counter() + 3
-                elif key in (UP, DOWN):
-                    change = SPEED_STEP if key == UP else -SPEED_STEP
-                    max_speed = min(max(max_speed + change, SPEED_STEP), highest)
-                    car_cfg["max_speed_percent"] = min(max_speed + extra, car_limit)
-                elif key == ord("0") and car.status != "driving":
-                    car.stop("new calibration")
-                    detector, controller = LaneDetector(config), Controller(config)
-                    calibrated, failed, calibration_began = False, False, None
+                        shown = screen
+
+                    problem = recorder.error or car.network_error
+                    if perf_counter() < message_until:
+                        problem = message
+                    if now.failed or problem:
+                        shown = shown.copy()
+                    if now.failed:
+                        for i, line in enumerate(CANNOT_CALIBRATE):
+                            write(shown, line, 10, 160 + 34 * i, RED, 0.85, 2)
+                    if problem:
+                        write(shown, problem, 10, 110, RED, 0.6, 2)
+                    key = window.show(shown)
+                    if key == ESC:
+                        break
+                    if key == SPACE:                    # at once, do not wait for the steering
+                        car.stop("Space")
+                    elif key != -1:
+                        with lock:
+                            if key == ENTER:
+                                if now.calibrated and car.video.age() < car_cfg["stop_after_s"]:
+                                    if car.status != "driving":
+                                        end_run()
+                                        now.clock_start = now.clock_end = now.way_start = None
+                                        now.controller.new_run()
+                                    car.start()
+                                else:
+                                    message = "NOT READY: wait for video and calibration, then press Enter again"
+                                    message_until = perf_counter() + 3
+                            elif key in (UP, DOWN) and config["controller"]["use_speed_control"]:
+                                scale[0] = min(max(scale[0] + (0.1 if key == UP else -0.1), 0.4), 3.0)
+                                now.controller.speeds.scale = scale[0]
+                            elif key in (UP, DOWN):
+                                change = SPEED_STEP if key == UP else -SPEED_STEP
+                                now.max_speed = min(max(now.max_speed + change, SPEED_STEP), highest)
+                                car_cfg["max_speed_percent"] = min(now.max_speed + extra, car_limit)
+                            elif key == ord("0") and car.status != "driving":
+                                car.stop("new calibration")
+                                new_calibration()
+                                now.calibrated, now.failed, now.calibration_began = False, False, None
+                    if apart:
+                        sleep(WINDOW_EVERY_S)
+            finally:
+                quit_steering.set()
+                if steering is not None:
+                    steering.join(timeout=2)
     finally:
         print("Saving the recording...")
         end_run()
-        recorder.close()
         if summaries:
             (Path(folder) / f"{name}_laps.txt").write_text("\n\n".join(summaries) + "\n", encoding="utf-8")
         window.close()
-    return frames, sure, recorder
+        recorder.close()
+    return now.frames, now.sure, recorder
 
 
 def main():

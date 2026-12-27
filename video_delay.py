@@ -4,9 +4,9 @@
 
 Put the car 10-15 cm in front of the window, looking at it. The window turns black
 and white, and we measure how long it takes until the car's video shows it.
+The names are the values of video_mode in car_config.json.
 Only video is received. No command is sent, so the car cannot move.
 """
-import os
 import statistics
 import threading
 from time import perf_counter
@@ -14,27 +14,11 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from car_link import load_car_config
+from car_link import VIDEO_MODES, load_car_config, open_stream
 
 FLASHES = 14
-LOW = "fflags;nobuffer|flags;low_delay|max_delay;0"
-MODES = {           # name: (ffmpeg options, decoder threads)
-    "1. as now": (None, None),
-    "2. one thread": (None, 1),
-    "3. low delay": ("rtsp_transport;tcp|" + LOW, 1),
-    "4. low delay, UDP": ("rtsp_transport;udp|" + LOW, 1),
-}
+MODES = {f"{i + 1}. {name}": name for i, name in enumerate(VIDEO_MODES)}
 TITLE = "Video delay"
-
-
-def open_video(url, options, threads):
-    os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
-    if options:
-        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = options
-    settings = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 3000]
-    if threads:
-        settings += [cv2.CAP_PROP_N_THREADS, threads]
-    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, settings)
 
 
 class Reader:
@@ -101,9 +85,9 @@ def main():
     cv2.setWindowProperty(TITLE, cv2.WND_PROP_TOPMOST, 1)
     rows = []
     try:
-        for name, (options, threads) in MODES.items():
+        for name, mode in MODES.items():
             show(128, "Opening the video: " + name, 0.1)
-            capture = open_video(url, options, threads)
+            capture = open_stream(url, mode)
             if not capture.isOpened():
                 rows.append(f"{name:20} no video")
                 continue

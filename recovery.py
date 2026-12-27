@@ -7,6 +7,11 @@ It ends as soon as the road is seen reliably in a few pictures in a row, in any 
 The picture is 0.4 s old, so the pulse is limited by time and by distance.
 Speed below 0 means backward.
 
+A planned reverse is one quick move that is known before it starts, so it does not wait for
+the picture: strong power backward at once (this also brakes), the wheel turns when the car
+no longer rolls forward, turns back to the bend just before the end, and then a short push
+forward. The distance is measured afterwards, and corrects the time of the next reverse.
+
 ReversePlan is for a bend that is sharper than the car can turn. While the road is still
 seen, it tries simple drives with the real turning circles. If none of them stays between
 the lines, it looks for a short drive backward after which one does, and the wheels stay
@@ -50,8 +55,10 @@ class ReversePlan:
         y = place[1] + np.cumsum(np.cos(middle), 0) * 2 * STEP
         return float(self._worst_wheel(distance, x, y, angle).max(0).min())
 
-    def plan(self, road, place):
-        """(wheel, cm) of the best drive backward, or None when it is not needed or does not help."""
+    def plan(self, road, place, stands, side):
+        """(wheel, cm) of the best drive backward, or None when it is not needed or does not help.
+        place: where a command sent now begins to work. stands: where the car will stand after
+        a stop. side: of the next bend, +1 = right. Driving back turns the front into this bend."""
         way = np.r_[0, np.cumsum(np.hypot(*np.diff(road, axis=0).T))]
         here = way[int(np.hypot(*(road - place[:2]).T).argmin())]
         front = self.cfg["wheelbase_cm"]
@@ -59,12 +66,14 @@ class ReversePlan:
         if length < 12:                 # too little road is seen
             return None
         distance = distance_map(road)
-        now = self.forward(distance, place, length)
+        # Does a wheel cross the line soon, even with the best steering from now on?
+        now = self.forward(distance, place, min(length, self.cfg["reverse_near_cm"]))
         if now <= self.limit:
             return None
+        now, place = self.forward(distance, stands, length), stands
         best = None
         step = np.arange(1, self.cfg["reverse_max_cm"] + 0.1)[:, None] * STEP
-        turns = np.linspace(-1, 1, 5)
+        turns = -side * np.array([1.0, 0.75, 0.5])
         angle = place[2] - step * self._bend(turns)         # backward turns the other way
         middle = angle + STEP / 2 * self._bend(turns)
         x = place[0] - np.cumsum(np.sin(middle), 0) * STEP
@@ -95,14 +104,12 @@ class Recovery:
         self.count = 0              # recoveries that were started in this run
         self.side = 1               # +1: the road was last seen to the right
         self.planned = None         # (wheel, cm) of a planned drive backward
+        self.back_cm_s = self.cfg["reverse_cm_s"]       # how fast it goes back, learned in this run
+        self.moves = []             # [start time, seconds until it drives forward again, cm back] of each planned one
 
     def _parts(self):
-        """(name, seconds, wheel, speed) of one try."""
+        """(name, seconds, wheel, speed) of one try. side: +1 = the next bend, or the road, is to the right."""
         cfg = self.cfg
-        if self.planned:
-            return [("stop", cfg["recovery_look_s"], self.planned[0], 0.0),
-                    ("back", cfg["recovery_back_s"], self.planned[0], -cfg["recovery_back_percent"]),
-                    ("look", cfg["recovery_look_s"], 100 - self.planned[0], 0.0)]
         toward = 50 + 50 * self.side
         # Driving backward turns the car the other way: the opposite wheel points the front to the road
         return [("back", cfg["recovery_back_s"], 100 - toward, -cfg["recovery_back_percent"]),
@@ -110,11 +117,38 @@ class Recovery:
                 ("forward", cfg["recovery_forward_s"], toward, cfg["recovery_forward_percent"]),
                 ("look", cfg["recovery_look_s"], toward, 0.0)]
 
-    def start(self, time, side, way, planned=None):
+    def start(self, time, side, way, planned=None, speed=0.0):
         self.active, self.seen, self.count, self.planned = True, 0, self.count + 1, planned
         self.side = 1 if side >= 0 else -1
         self.began = self.part_began = time
         self.number, self.way, self.more = 0, way, 0.0
+        if planned:
+            self.moves.append([time, None, 0.0])
+            self.brake = max(speed or 0.0, 0.0) / self.cfg["reverse_brake_cm_s2"]
+            self.farthest = way
+
+    def watch(self, time, way, speed):
+        """After a planned reverse: when does the car really drive forward again, and how far was it?"""
+        if not self.moves or self.moves[-1][1] is not None:
+            return
+        began, _, back = self.moves[-1]
+        self.farthest = max(self.farthest, way)
+        back = self.moves[-1][2] = max(back, self.farthest - way)
+        if time - began > 3 or (back > 0.5 and speed is not None and speed > 4 and time - began > self.cfg["delay_s"]):
+            self.moves[-1][1] = time - began - self.cfg["delay_s"]      # the picture is that old
+            if back > 1:
+                real = self.back_cm_s * back / self.asked
+                self.back_cm_s = float(np.clip(real, self.cfg["reverse_cm_s"] * 0.5, self.cfg["reverse_cm_s"] * 2.5))
+
+    def _planned_move(self, seconds):
+        """(wheel, speed) of the quick move, or None at its end."""
+        cfg, (wheel, self.asked) = self.cfg, self.planned
+        end = self.brake + self.asked / self.back_cm_s
+        if seconds >= end + cfg["reverse_push_s"]:
+            return None
+        turned = self.brake * 0.8 <= seconds < end - cfg["reverse_wheel_early_s"]
+        return (wheel if turned else 100 - wheel), \
+            (-cfg["recovery_back_percent"] if seconds < end else cfg["reverse_push_percent"])
 
     def _drive_back(self, seconds, seen_cm, speed):
         """(Speed %, cm that the car will have driven back if it is stopped now).
@@ -134,25 +168,22 @@ class Recovery:
         """Returns (wheel, speed), or None when normal driving can continue.
         way: cm driven until this picture. speed: measured, cm/s, or None."""
         self.seen = self.seen + 1 if sure else 0
+        if self.planned:
+            move = self._planned_move(time - self.began)
+            if move is None:                    # the camera and the speed control continue
+                self.active, self.planned = False, None
+            return move
         parts = self._parts()
-        if self.planned and self.number >= len(parts):
-            self.planned, self.number, self.part_began = None, 0, time      # done
-            if sure:
-                self.active = False
-                return None
-            parts = self._parts()
-        if not self.planned and self.seen >= self.cfg["recovery_sure_frames"]:
+        if self.seen >= self.cfg["recovery_sure_frames"]:
             self.active = False
             return None
         name, seconds, wheel, percent = parts[self.number % len(parts)]
         done = time - self.part_began >= seconds
         if name == "back":
             percent, driven = self._drive_back(time - self.part_began, self.way - way, speed)
-            done |= driven >= (self.planned[1] if self.planned else self.cfg["recovery_back_cm"])
+            done |= driven >= self.cfg["recovery_back_cm"]
         if done:
             self.number, self.part_began, self.way, self.more = self.number + 1, time, way, 0.0
-            if self.planned and self.number >= len(parts):
-                return wheel, 0.0           # the next picture decides
             _, _, wheel, percent = parts[self.number % len(parts)]
         if self.number >= len(parts) * self.cfg["recovery_tries"] \
                 or time - self.began > self.cfg["recovery_max_s"]:
