@@ -277,6 +277,44 @@ class LapMemory:
         cells = (int(self.place) + away) % len(self.pace)
         return away.astype(float), self.bend[cells], self.pace[cells]
 
+    def drift(self, begin, end, radius):
+        """(cm to the outer side, side of the bend) for a car that turns the wheel fully from the
+        beginning of a too sharp bend, at `end` cm ahead of the place now. None = no such bend.
+        radius(right): the smallest circle of the car. In lap 1 from the bends seen so far."""
+        away = np.arange(int(begin), int(end) + 1)
+        if self.length is None:
+            here = int(self.last_way - self.start_way)
+            bends = np.array([b / w if w else 0.0 for w, b in (self._seen(here + a) for a in away)])
+        elif self.place is None:
+            return None
+        else:
+            bends = self.bend[(int(self.place) + away) % len(self.bend)]
+        out = lean = 0.0
+        # A noisy map can look like a sharp bend for a few cm. Most of the last part must be sharp
+        if np.median(np.abs(bends[-20:])) < 0.88 / radius(bends[-20:].sum() > 0):
+            return None
+        side = 1 if bends[-6:].sum() > 0 else -1
+        most = 1 / radius(side > 0)
+        for bend in bends * side * self.cfg["drift_scale"]:     # the map makes the sharpest places a little flatter
+            lean += bend - most             # the direction of the car falls behind the road
+            out += np.sin(min(lean, 1.0)) if lean > 0 else 0.0
+            if lean <= 0:                   # it can follow: the camera brings it back to the middle
+                lean, out = 0.0, max(out - 0.25, 0.0)
+        return (float(out), side) if out > 0 else None
+
+    def _seen(self, cell):
+        """Lap 1: the sums for the curvature around this cm."""
+        near = [self.bends[c] for c in (cell - 1, cell, cell + 1) if c in self.bends]
+        return (sum(v[0] for v in near), sum(v[1] for v in near)) if near else (0.0, 0.0)
+
+    def bend_at(self, away, half):
+        """Curvature of the road `away` cm ahead of the car, from the map of lap 1, averaged
+        over +-half cm. None when the place in the lap is not known."""
+        if self.place is None or self.length is None:
+            return None
+        cells = np.arange(-half, half + 0.1, 1.0) + self.place + away
+        return float(np.interp(cells % self.length, np.arange(len(self.bend)), self.bend).mean())
+
     def speed_factor(self):
         """How much faster (above 1) or slower than in lap 1 to drive at this place."""
         return 1.0 if self.place is None else float(self.pace[int(self.place) % len(self.pace)])

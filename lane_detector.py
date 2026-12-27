@@ -163,7 +163,22 @@ class LaneDetector:
         road_share = float(np.mean(np.abs(near - self.road_level) < limit))
         return marks.astype(np.uint8), road_share
 
-    def _sort_marks(self, marks, w):
+    def _long_dashes(self, labels, stats, area, size, w, visible):
+        """Some boards have dashes longer than usual. A road limit goes on until the border of
+        the picture; a long dash is a thin mark that ends inside it. Next to the car it may
+        also begin at the border, because the camera does not see the ground there."""
+        long = (size >= 0.42 * w) & (size < 0.85 * w) & (area < 0.10 * w * w) & (area >= 12)
+        long[0] = False
+        if not long.any():
+            return long
+        border = cv2.erode(visible.astype(np.uint8), np.ones((5, 5), np.uint8), borderValue=0) == 0
+        ys, xs = np.nonzero(border & long[labels])
+        ahead = CAR_Y - ys > 0.95 * w           # not the near border
+        aside = np.abs(xs - CAR_X) > 0.42 * w
+        long[np.unique(labels[ys, xs][ahead | aside])] = False
+        return long
+
+    def _sort_marks(self, marks, w, visible=None):
         """Split marks into dashes (with their direction) and road limits.
         The result is half size, which is enough for the search."""
         n, labels, stats, _ = cv2.connectedComponentsWithStats(marks)
@@ -171,6 +186,8 @@ class LaneDetector:
         size = np.hypot(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
         small = (area >= 12) & (size < 0.42 * w) & (area < 0.045 * w * w)
         small[0] = False
+        if visible is not None and self.cfg["detector"].get("long_dashes"):
+            small |= self._long_dashes(labels, stats, area, size, w, visible)
         ys, xs = np.nonzero(small[labels])
         ids = labels[ys, xs]
         count = np.maximum(np.bincount(ids, minlength=n), 1)
@@ -336,7 +353,7 @@ class LaneDetector:
         top, visible = self.view.warp(image, horizon)
         marks, road_share = self._find_marks(top, visible)
         w = ROAD
-        dash, limits = maps = self._sort_marks(marks, w)
+        dash, limits = maps = self._sort_marks(marks, w, visible)
         _, path = self._search(maps, w)
         x, y, a = path.T
         left, right = self._find_edges(limits, path, w) if self.calibrated \

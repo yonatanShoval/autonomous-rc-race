@@ -44,6 +44,35 @@ from speed_control import SpeedControl
 from turning_circle import TurningCircle
 
 
+class SteadySpeed(LiveSpeed):
+    """The speed from the video can be wrong for half a second: on a plain white board it can
+    drop from 24 to 10 cm/s although the car drives on. Then the predicted place of the car is
+    wrong and the wheel turns to the wrong side. A real car cannot change its speed so fast, so
+    here the speed follows the video slowly, and is kept while the video does not know it."""
+
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg, self.raw, self.last, self.began = cfg, None, None, None
+
+    def follow(self, time, way, measured, driving):
+        self.value, kept = self.raw, self.value
+        self.update(time, way, measured)
+        self.raw, step = self.value, 0.0 if self.last is None else min(time - self.last, 0.2)
+        self.last = time
+        if not driving:                         # standing, or driving back
+            self.began = None
+            return
+        if self.began is None:
+            self.began = time
+        if kept is None or time - self.began < 1.5:         # it begins to move: no memory yet
+            self.value = self.raw if self.raw is not None else kept
+        elif self.raw is None:
+            self.value = kept
+        else:
+            most = self.cfg["steady_cm_s2"] * step
+            self.value = kept + float(np.clip((self.raw - kept) * min(step / self.cfg["steady_s"], 1), -most, most))
+
+
 @dataclass
 class Command:
     wheel: float = 50.0         # 50 = straight, above 50 = right
@@ -70,9 +99,11 @@ class Controller:
         self.planner = PathPlanner(self.cfg, config["track"]["road_width_cm"] / 2)
         self.wheel_offset = 0.0     # learned: Wheel % added so that the car drives straight
         self.odometer = None        # begins when the road width is known
-        self.live_speed = LiveSpeed()
+        self.live_speed = SteadySpeed(self.cfg) if self.cfg.get("use_steady_speed") else LiveSpeed()
         self.road = None            # the remembered road around the car, points in cm
         self.push = 0.0             # more power, while the car almost stands in a turn
+        self.known_speed = None     # (time, cm/s) that was measured last
+        self.hold = None            # (side, cm) after a drive backward because of drift
         self.driving_since = None
         self.speeds = SpeedControl(self.cfg)
         self.circle = TurningCircle(self.cfg)       # belongs to the car: kept in new_run
@@ -127,9 +158,15 @@ class Controller:
             if self.odometer is None:
                 self.odometer = Odometer(self.config)
             self.odometer.update(lane.debug["top"], lane.debug["visible"])
-            self.live_speed.update(time, self.odometer.way, self.odometer.measured)
+            if self.cfg.get("use_steady_speed"):
+                driving = bool(self.sent_commands) and self.sent_commands[-1][2] > 0
+                self.live_speed.follow(time, self.odometer.way, self.odometer.measured, driving)
+            else:
+                self.live_speed.update(time, self.odometer.way, self.odometer.measured)
             if self.cfg["use_live_speed"]:
                 moved = tuple(self.odometer.last_step)
+            if self.live_speed.value is not None:
+                self.known_speed = (time, max(self.live_speed.value, 0.0))
         self.road = self.memory.update(line, moved, time, 4 * lane.known_from)
         self._adapt_power(time)
         if self.odometer is None:
@@ -151,7 +188,7 @@ class Controller:
         speed = self.sent_commands[-1][2] if self.sent_commands else 0.0
         self.speeds.turned += self.odometer.last_step[2] if speed > 0 else 0.0
         old_wheel, old_speed = self._sent_at(time - delay)
-        self.speeds.measure(self.live_speed.value, old_speed, self._sharp(old_wheel), min(time - self.last_time, 0.2))
+        self.speeds.measure(self._video_speed(), old_speed, self._sharp(old_wheel), min(time - self.last_time, 0.2))
         self.circle.update(self.odometer.last_step, self.odometer.measured,
                            (self._sent_at(time - delay - 0.05)[0] - 50 - self.wheel_offset) / 50, old_speed > 0)
         if line is not None and lane.confidence >= 0.7 and len(line) > 30:
@@ -189,10 +226,14 @@ class Controller:
     def _sharp(wheel):
         return float(np.clip((abs(wheel - 50) / 50 - 0.4) / 0.4, 0, 1))
 
+    def _video_speed(self):
+        """For the motor: straight from the video, also when a steady speed is used for steering."""
+        return self.live_speed.raw if self.cfg.get("use_steady_speed") else self.live_speed.value
+
     def _power(self, command, time):
         """Speed % that brings the car to the target speed for this place."""
         speeds, step = self.speeds, min(time - self.last_time, 0.2)
-        real = self.live_speed.value
+        real = self._video_speed()
         speed = max(real if real is not None else speeds.target, 0.0)
         ahead, target = self.laps.ahead(), None
         if ahead is not None and self.cfg["use_lap_memory"]:
@@ -206,13 +247,14 @@ class Controller:
         if target is None or command.state == "holding":
             target = speeds.targets()[1]
         sharp = self._sharp(command.wheel)
-        return speeds.drive(target, real, sharp, step, self.max_speed + sharp * self.cfg["power_turn_extra"])
+        return speeds.drive(target, real, sharp, step, self.max_speed + sharp * self.cfg["power_turn_extra"],
+                            abs(command.wheel - 50) / 50)
 
     def _recover(self, sure, time):
         """A command while the car is looking for the lost road, or None."""
         recovery, cfg = self.recovery, self.cfg
         self.sure_count = self.sure_count + 1 if sure else 0
-        if not recovery.active and self._start_planned_reverse(sure, time):
+        if not recovery.active and (self._start_drift_reverse(sure, time) or self._start_planned_reverse(sure, time)):
             self.laps.recovered()
         if self.odometer is not None:
             recovery.watch(time, self.odometer.way, self.live_speed.value)
@@ -242,6 +284,32 @@ class Controller:
         self.wheel = move[0]
         self.speed = self.cfg["speed_min"]
         return Command(*move, "stopped" if recovery.gave_up else "recovering")
+
+    def _start_drift_reverse(self, sure, time):
+        """One short drive backward in a bend that is sharper than the car can turn, just before
+        the outer wheel reaches the line. In such a bend the camera sees only one line and can
+        be wrong about the place on the road. So this uses the map (in lap 1: what the camera
+        saw before the bend): how far the car drifts out although the wheel is turned fully."""
+        cfg, laps = self.cfg, self.laps
+        if not cfg.get("use_drift_reverse") or self.odometer is None or laps.last_way is None:
+            return False
+        way = self.odometer.way
+        moving = self.sent_commands and self.sent_commands[-1][2] > 0
+        if not moving or way < 15 or (self.last_reverse is not None and way < self.last_reverse + cfg["drift_again_cm"]):
+            return False
+        speed = max(self._real_speed(self.sent_commands[-1][2], self.wheel), 0.0)
+        ahead = speed * cfg["delay_s"] + speed ** 2 / 2 / cfg["reverse_brake_cm_s2"]
+        found = laps.drift(-30, ahead, lambda right: self.circle.diameter[right] / 2)
+        if found is None:
+            return False
+        drift, side = found
+        turned = (self.wheel - 50) / 50 * side
+        if drift < cfg["drift_reverse_cm"] or turned < 0.8:
+            return False
+        self.last_reverse = way
+        self.recovery.start(time, side, way, (50 - 50 * side, cfg["drift_back_cm"]), speed)
+        self.hold = (side, way)
+        return True
 
     def _next_bend(self, place=(0.0, 0.0, 0.0)):
         """+1 when the next bend of the remembered road turns right, -1 left, 0 when there is none."""
@@ -310,7 +378,9 @@ class Controller:
                 road = self.road
                 if self.cfg["use_lap_memory"]:
                     aim, road = self._shifted(aim), None if road is None else self._shifted(road)
-                forward = self._feed_forward(road, place, time) if self.cfg["use_feed_forward"] else None
+                forward = self._map_forward(road, place) if self.cfg.get("use_map_steering") else None
+                if forward is None and self.cfg["use_feed_forward"]:
+                    forward = self._feed_forward(road, place, time)
                 goal, bend = forward or (self._target(aim, place), 0.0)
                 wheel, target, path = self._steer(goal, place, bend), tuple(self._to_view(goal)), None
             self._turn_wheel(wheel, time)
@@ -343,6 +413,13 @@ class Controller:
 
     def _turn_wheel(self, wheel, time):
         """Add the learned offset, and do not let one bad frame jerk the wheel."""
+        if self.hold is not None:       # after a drive backward first go on into the bend
+            side, way = self.hold
+            back = self.recovery.moves[-1][2] if self.recovery.moves else 0.0
+            if self.odometer.way - (way - back) < self.cfg["drift_hold_cm"]:
+                wheel = 50 + 50 * side
+            else:
+                self.hold = None
         wheel = float(np.clip(wheel + self.wheel_offset, 0, 100))
         if self.last_seen is not None:
             wheel = self.wheel + self.cfg["wheel_new_share"] * (wheel - self.wheel)
@@ -392,6 +469,27 @@ class Controller:
         most = 1.0 / min(self._radius(True), self._radius(False))
         return point + self.cfg["look_ahead_cm"] * along, float(np.clip(bend, -most, most))
 
+    def _map_forward(self, road, place):
+        """Steering from the map of lap 1: the map gives the bend, the camera only corrects.
+
+        Returns (point ahead if the road went on straight, curvature from the map) at the place
+        where the car will be when this command starts to work, or None when the place in the
+        lap is not known. Then the car drives by the camera, as in lap 1."""
+        if road is None or len(road) < 20:
+            return None
+        way = np.r_[0, np.cumsum(np.hypot(*np.diff(road, axis=0).T))]
+        now = way[int(np.hypot(*road.T).argmin())]
+        here = way[int(np.hypot(*(road - place[:2]).T).argmin())]
+        half = self.cfg["map_smooth_cm"]
+        bend = self.laps.bend_at(here - now + self.cfg["map_early_cm"], half)
+        if bend is None or here < 1 or here > way[-1] - 1:
+            return None
+        point, along, seen = self._arc(road, way, here, self.cfg["forward_half_cm"])
+        share = self.cfg["map_share"]
+        bend = share * bend + (1 - share) * float(np.clip(seen, -0.15, 0.15))
+        most = 1.0 / min(self._radius(True), self._radius(False))
+        return point + self.cfg["map_look_cm"] * along, float(np.clip(bend, -most, most))
+
     @staticmethod
     def _arc(road, way, at, half):
         """A smooth curve through the road around `at`: (point, direction, curvature) there."""
@@ -427,6 +525,11 @@ class Controller:
         live = self.live_speed.value
         if speed > 0 and self.cfg["use_live_speed"] and live is not None:
             return max(live, 0.0)
+        if speed > 0 and self.cfg.get("hold_speed_s") and self.known_speed is not None \
+                and self.last_time is not None and self.last_time - self.known_speed[0] < self.cfg["hold_speed_s"]:
+            return self.known_speed[1]          # not measured for a moment: it cannot change much
+        if speed < 0 and self.cfg.get("use_drift_reverse"):     # the table is only for driving forward
+            return max(live, -25.0) if live is not None and live < 0 else -8.0
         if self.cfg["use_speed_control"]:
             sharp = self._sharp(wheel)
             ratio = self.speeds.ratio[0] * (1 - sharp) + self.speeds.ratio[1] * sharp
@@ -443,7 +546,17 @@ class Controller:
         margin = self.cfg["turning_margin_known" if self.circle.known(bool(right)) else "turning_margin"]
         return self.circle.diameter[bool(right)] / 2 * margin
 
+    def _table(self):
+        """(wheel shares, curvatures) measured on the real car: it turns little near the middle and
+        to the left, and a lot soon to the right. Scaled to the circles learned in this run."""
+        share, curve = (np.array(v, float) for v in zip(*self.cfg["steer_points"]))
+        scale = [abs(curve[i]) * self.circle.diameter[right] / 2 for i, right in ((0, False), (-1, True))]
+        return share, curve / np.where(curve < 0, *scale)
+
     def _curvature(self, wheel):
+        if self.cfg.get("use_steer_table"):
+            share, curve = self._table()
+            return np.interp((np.asarray(wheel) - 50) / 50, share, curve)
         return (wheel - 50) / 50 / np.where(np.asarray(wheel) > 50, self._radius(True), self._radius(False))
 
     def _bends(self, line):
@@ -501,6 +614,9 @@ class Controller:
         dx, dy = goal[0] - right, goal[1] - ahead
         side = dx * np.cos(angle) - dy * np.sin(angle)
         curvature = 2 * side / max(dx ** 2 + dy ** 2, 1.0) + bend
+        if self.cfg.get("use_steer_table"):
+            share, curve = self._table()
+            return float(50 + 50 * np.interp(self.cfg["steer_gain"] * curvature, curve, share))
         return float(np.clip(50 + 50 * curvature * self.circle.diameter[bool(curvature > 0)] / 2 * self.cfg["turning_margin"], 0, 100))
 
     def _choose_speed(self, confidence):

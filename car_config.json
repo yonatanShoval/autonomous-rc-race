@@ -4,7 +4,7 @@
   "video_url": "rtsp://172.16.11.1/live/ch00_1",
 
   "steering_full_left": 30,
-  "steering_center": 118,
+  "steering_center": 122,
   "steering_full_right": 230,
 
   "throttle_lowest_moving": 137,

@@ -11,6 +11,14 @@
   "throttle_full": 175,
   "max_speed_percent": 100,
 
+  "throttle_reverse_lowest": 119,
+  "throttle_reverse_full": 81,
+
+  "send_at_once": true,
+  "steer_apart": true,
+  "overlay_later": true,
+  "video_mode": "normal",
+
   "stop_after_s": 0.5,
   "continue_when_video_returns": true,
   "keyboard_speed_step": 10

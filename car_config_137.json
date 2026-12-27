@@ -1,0 +1,25 @@
+{
+  "car_ip": "172.16.11.1",
+  "control_port": 23458,
+  "video_url": "rtsp://172.16.11.1/live/ch00_1",
+
+  "steering_full_left": 30,
+  "steering_center": 122,
+  "steering_full_right": 230,
+
+  "throttle_lowest_moving": 137,
+  "throttle_full": 175,
+  "max_speed_percent": 100,
+
+  "throttle_reverse_lowest": 119,
+  "throttle_reverse_full": 81,
+
+  "send_at_once": true,
+  "steer_apart": true,
+  "overlay_later": true,
+  "video_mode": "normal",
+
+  "stop_after_s": 0.5,
+  "continue_when_video_returns": true,
+  "keyboard_speed_step": 10
+}

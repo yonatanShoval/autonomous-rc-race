@@ -16,11 +16,15 @@
   },
 
   "detector": {
-    "min_confidence": 0.5
+    "min_confidence": 0.5,
+    "long_dashes": true
   },
 
   "controller": {
     "look_ahead_cm": 10.0,
+    "use_steer_table": false,
+    "steer_gain": 1.0,
+    "steer_points": [[-1, -0.050], [-0.4, -0.018], [-0.2, -0.005], [0, 0.004], [0.2, 0.022], [0.4, 0.053], [0.6, 0.077], [0.8, 0.088], [1, 0.096]],
     "camera_to_rear_axle_cm": 2.5,
     "turning_diameter_left_cm": 32.0,
     "turning_diameter_right_cm": 27.0,
@@ -73,10 +77,37 @@
     "lap_search_cm": 12,
     "lap_max_difference": 0.3,
 
+    "use_drift_reverse": false,
+    "drift_reverse_cm": 3.0,
+    "drift_scale": 1.1,
+    "drift_back_cm": 5.0,
+    "drift_again_cm": 25.0,
+    "drift_hold_cm": 5.0,
+    "use_map_steering": false,
+    "map_early_cm": 0.0,
+    "map_smooth_cm": 3.0,
+    "map_share": 1.0,
+    "map_look_cm": 10.0,
     "use_racing_line": false,
     "racing_line_cm": 2.3,
 
     "use_speed_control": false,
+    "use_power_feed_forward": false,
+    "feed_points": [[0, 0], [5, 4], [12, 8.5], [17, 11], [22, 14], [27, 21], [32, 27], [60, 50]],
+    "feed_turn_percent": 6.0,
+    "feed_lowest": 3.0,
+    "use_steady_speed": false,
+    "steady_s": 0.7,
+    "steady_cm_s2": 12.0,
+    "feed_trim_start": 0.0,
+    "feed_gain": 0.35,
+    "feed_gain_fast": 0.35,
+    "feed_more_most": 4.0,
+    "feed_less_most": 10.0,
+    "feed_trim_gain": 0.3,
+    "feed_trim_most": 12.0,
+    "feed_forget_per_s": 0.3,
+    "feed_up_per_s": 60.0,
     "target_straight_cm_s": 14.0,
     "target_bend_cm_s": 8.0,
     "first_straight_cm_s": 14.0,
@@ -94,6 +125,7 @@
     "power_ratio_min": 0.15,
     "power_ratio_max": 4.0,
     "look_ahead_s": 0.0,
+    "hold_speed_s": 0.0,
 
     "use_recovery": false,
     "recovery_after_s": 0.5,
