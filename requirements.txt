@@ -1,2 +1,9 @@
-opencv-python==5.1.0.95
+# Core runtime dependencies for the web application and simulator.
+# The web application (app.py + page.html) needs OpenCV and NumPy.
+# The realistic simulator (sim/) and lane detection also use these.
 numpy==2.5.5
+opencv-python==5.1.0.95
+
+# pygame is needed for the interactive simulator display (python -m sim.run).
+# It is not required for the web application.
+pygame==2.6.1

@@ -16,3 +16,17 @@ CLAUDE.md
 # Python
 .venv/
 __pycache__/
+
+# Web application recordings and local artifacts
+recordings/
+*.log
+server.log
+
+# Environment and secrets
+.env
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db
