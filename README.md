@@ -32,6 +32,12 @@ to the car in real time. No human may help during the race.
 - **Minimum to pass:** one full lap in under 1 minute without leaving the lane.
 - **Race goal:** as many laps as possible in 1 minute without leaving the lane.
 
+## Scope
+
+**Included:** lane detection, the driving algorithm, a simulator, the connection to the real car, a phone app,
+and recordings of every race.
+**Not included:** a human driver during a race, and avoiding obstacles or other cars.
+
 ## How it works
 
 For every video frame:
@@ -93,10 +99,34 @@ python simulation/fast_laps.py --tracks board2 --laps 4            laps in the s
 python -m pytest                                            automatic tests
 ```
 
+## Training and benchmark
+
+There is no neural network. "Training" here means finding the best settings:
+
+1. **Measure** the real car: turning circles, delay, and the power needed for each speed.
+2. **Compare** settings in the simulator (`simulation/fast_laps.py`), and choose the best by hand.
+3. **Check** them on the real car, look at the recordings, and repeat.
+
+The benchmark is the same in the simulator and on the real car: full laps in 1 minute, and how many times
+the car touches a line. On recorded videos, `evaluate.py` compares the lane center with frames marked by hand.
+
+## Testing strategy
+
+Each step must work before the next one: recorded videos, simulation, the real car slowly, full race runs.
+The targets and the results are in the [SRS](docs/SRS.md#8-testing-summary).
+
+## Conclusion
+
+- The same program and the same command drove 4 laps in one minute on both boards.
+- On the long board no line was touched. On the wide board the car touched the inner line once, for a moment.
+- What helped most: compensating for the 0.4 s delay, a steady speed estimate, and slowing down only in
+  sharp left bends.
+
 ## Known limits
 
 - The battery changes the speed of the car. Drive with a full battery.
 - On the wide board the car passes very close to the inner line of the sharp left bend.
+- The simulated car is still worse than the real one in sharp bends, so the phone app simulates the long board only.
 
 ## More
 
