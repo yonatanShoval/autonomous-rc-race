@@ -41,7 +41,10 @@ class SpeedControl:
         cfg = self.cfg
         straight, bend = self.targets()
         share = np.clip((np.abs(bends) - cfg["bend_from"]) / (cfg["bend_full"] - cfg["bend_from"]), 0, 1)
-        allowed = np.minimum((straight + (bend - straight) * share) * factor, cfg["target_most_cm_s"])
+        # This car turns less to the left, so a sharp left bend can have its own, lower speed
+        left = min(cfg.get("target_bend_left_cm_s", 0) * self.scale or bend, bend)
+        slow = np.where(np.asarray(bends) < 0, left, bend)
+        allowed = np.minimum((straight + (slow - straight) * share) * factor, cfg["target_most_cm_s"])
         if seen_end:                # after what is seen a bend can begin
             allowed = np.append(allowed, min(bend * 1.2, straight))
             away = np.append(away, away[-1] + 1)
