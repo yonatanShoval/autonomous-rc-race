@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS)
 
-Autonomous mini RC car, Ex4. Version 1, 24 Dec 2026.
+Autonomous mini RC car, Ex4. Version 2, 28 Dec 2026.
 
 ## 1. Purpose
 
@@ -29,7 +29,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 - **Own** = our decision.
 - **Proposed** = our suggestion for how to meet an assignment requirement, until the staff answers.
 
-**Status on 24 Dec 2026**
+**Status on 28 Dec 2026**
 
 - **Done** = built and checked.
 - **Partly** = works, but a target or a part is missing.
@@ -42,15 +42,15 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 
 | ID | The system must | Source | How it is tested | Status |
 |---|---|---|---|---|
-| FR-1 | Find the lane center in the car's video and mark it in yellow | A-G2a, T6 | Compare with hand-marked frames; watch the overlay video | Partly |
-| FR-2 | Compute Wheel % and Speed % and show them on the frame. Wheel 50 = straight, above 50 = right | A-G2a, T6 | Watch the overlay on left turns, right turns and straight parts | Untested |
-| FR-3 | Provide a simulation as close as possible to the real video and car | A-G2b, T4 | Automatic tests; compare its frames and turning circle with the real car | Partly: car values are guesses |
-| FR-4 | Drive in the simulation with our controller | A-G2b, T5 | At least one full clean lap in under 1 minute | Not done |
-| FR-5 | Drive the real car with no human in the loop | A-G4 | Full lap with nobody touching the controls | Not done |
-| FR-6 | Complete at least one lap in under 1 minute without leaving the track | A-G1 | Timed laps in simulation, then on the real track | Not done |
-| FR-7 | Record each race: original video, overlay video, and a CSV with time, frame, wheel and speed, one row per original frame | A-T9 | Number of CSV rows = number of video frames | Untested for recorded video; not done for live races |
-| FR-8 | Offer a simple web app that works on a phone. One page with Start, Stop, the live overlay image, Wheel, Speed and lap time. Stop always works | A-R2; page content is Proposed | A student who does not know the project uses it without help; press Stop in every state, also while driving | Not done |
-| FR-13 | Tune the driving settings automatically (the training mechanism). The simulator runs many laps with different look-ahead distance, speed and speed in turns, and keeps the best settings | A-T7; method is Proposed | Benchmark: laps in 1 minute, clean laps and mean distance from the center, in fixed test conditions that were not used for tuning | Not done |
+| FR-1 | Find the lane center in the car's video and mark it in yellow | A-G2a, T6 | Compare with hand-marked frames; watch the overlay video | Done: marked in yellow in every race video |
+| FR-2 | Compute Wheel % and Speed % and show them on the frame. Wheel 50 = straight, above 50 = right | A-G2a, T6 | Watch the overlay on left turns, right turns and straight parts | Done: shown in every race video |
+| FR-3 | Provide a simulation as close as possible to the real video and car | A-G2b, T4 | Automatic tests; compare its frames and turning circle with the real car | Partly: the steering, delay and motor were measured on the real car, the simulator is still harder than reality on sharp bends |
+| FR-4 | Drive in the simulation with our controller | A-G2b, T5 | At least one full clean lap in under 1 minute | Done on the long board: 4 clean laps in about 1 minute. On the wide board not always clean |
+| FR-5 | Drive the real car with no human in the loop | A-G4 | Full lap with nobody touching the controls | Done: nobody touches the controls after Enter |
+| FR-6 | Complete at least one lap in under 1 minute without leaving the track | A-G1 | Timed laps in simulation, then on the real track | Done: 4 laps in 1 minute on two boards (28 Dec). On the wide board the car touched the inner line once, for a moment |
+| FR-7 | Record each race: original video, overlay video, and a CSV with time, frame, wheel and speed, one row per original frame | A-T9 | Number of CSV rows = number of video frames | Done: original video, overlay video and CSV for every race |
+| FR-8 | Offer a simple web app that works on a phone. One page with Start, Stop, the live overlay image, Wheel, Speed and lap time. Stop always works | A-R2; page content is Proposed | A student who does not know the project uses it without help; press Stop in every state, also while driving | Partly: the web app exists (docs/web_app.md), with its own driving code |
+| FR-13 | Tune the driving settings automatically (the training mechanism). The simulator runs many laps with different look-ahead distance, speed and speed in turns, and keeps the best settings | A-T7; method is Proposed | Benchmark: laps in 1 minute, clean laps and mean distance from the center, in fixed test conditions that were not used for tuning | Partly: many settings are compared in the simulator (simulation/fast_laps.py) and chosen by hand |
 
 ### Our own decisions
 
@@ -65,12 +65,12 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 
 | ID | Requirement | Source | How it is tested | Status |
 |---|---|---|---|---|
-| NFR-1 | **Real time:** process frames at least as fast as they arrive, about 25 per second | A-G2a; the number is ours | Measure FPS on our laptop | Partly: about 31 FPS on the dark track; 21-25 on the board, with three videos running together |
+| NFR-1 | **Real time:** process frames at least as fast as they arrive, about 25 per second | A-G2a; the number is ours | Measure FPS on our laptop | Partly: about 20-22 FPS while racing, the video sends 25 |
 | NFR-2 | **Speed target:** 50 FPS, to leave time for video and control delay | Own | Same as NFR-1 | Not met |
 | NFR-3 | **Accuracy:** confident in at least 95% of frames, median error up to 10% of the road width, confident but wrong in up to 2% | Own | `evaluate.py` with hand-marked frames | Partly, see section 8 |
 | NFR-4 | **Safety, lane lost:** keep the last steering and slow down; stop after 0.5 seconds | Own | Video with the lane hidden; then the real car at low speed | Untested |
-| NFR-5 | **Safety, video lost or program closed:** send stop to the car | Own | Disconnect the video, and close the program, while driving slowly | Not done |
-| NFR-6 | **Simplicity:** easy for any student to install and use | A-G5, R2 | A new student follows the README and succeeds | Not done |
+| NFR-5 | **Safety, video lost or program closed:** send stop to the car | Own | Disconnect the video, and close the program, while driving slowly | Done: the car stops when the video is lost |
+| NFR-6 | **Simplicity:** easy for any student to install and use | A-G5, R2 | A new student follows the README and succeeds | Partly: instructions are in the README, not tried by a new student |
 | NFR-7 | **Few parts:** Python, OpenCV and NumPy, no neural network, no graphics card | Own | Install on a clean computer from `requirements.txt` | Partly: clean install not checked |
 | NFR-8 | **Easy to change:** the track may change, so settings are in config files, and video source, detection, controller and output are separate | A-G1 for the track; the design is ours | Same detector and controller run on video, simulation and car | Partly: recorded video only |
 
@@ -81,11 +81,11 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | Interface | Details | Status |
 |---|---|---|
 | Recorded video | MP4 file, frames of 848x478 | Done |
-| Simulator | Wheel % and Speed % in, one video frame out | Built, not connected to our controller |
-| Car video | RTSP network stream, as in the lecturer's example code | Not done |
-| Car control | UDP packets with steering and throttle, as in the lecturer's example code, which sends 20 per second | Not done |
+| Simulator | Wheel % and Speed % in, one video frame out | Done |
+| Car video | RTSP network stream, as in the lecturer's example code | Done |
+| Car control | UDP packets with steering and throttle, as in the lecturer's example code, which sends 20 per second | Done |
 | Output files | Overlay MP4, and CSV with `time, frame, wheel, speed` | Untested |
-| Phone web app | One web page: Start, Stop, live overlay image, Wheel, Speed, lap time (Proposed) | Not done |
+| Phone web app | One web page: Start, Stop, live overlay image, Wheel, Speed, lap time (Proposed) | Partly: `app.py` and `page.html`, see [web_app.md](web_app.md) |
 
 ## 7. Assumptions and open questions
 
@@ -111,6 +111,15 @@ We test in four steps, and each step must work before the next one:
 2. **Simulation:** laps in 1 minute, times off the track, and distance from the center.
 3. **Real car, slowly:** steering limits, delay and safety stop.
 4. **Race runs:** full speed, timed and recorded.
+
+**Race results on the real car (28 Dec 2026, `both3.bat`)**
+
+| Board | Laps in 1 minute | Time for 4 laps | Inside the lines |
+|---|---|---|---|
+| Long board | 4 | 58.6 s | Yes, checked in the video from above every half second |
+| Wide board, sharp bends | 4 | 51.7 s | Touched the inner line once, for a moment, in lap 2 |
+
+The videos and the commands of both runs are in the `demo` folder.
 
 **Results so far, step 1 only (24 Dec 2026)**
 

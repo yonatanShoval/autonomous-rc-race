@@ -74,7 +74,7 @@ How it is built and how to use it: [docs/web_app.md](docs/web_app.md).
 ## Simulation and tests
 
 ```
-python simulation/fast_laps.py --tracks board2 --laps 4     laps in the simulator
+python simulation/fast_laps.py --tracks board1 board2 --laps 4     laps in the simulator
 python -m pytest                                            automatic tests
 ```
 
