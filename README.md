@@ -83,7 +83,7 @@ A web page to start, stop and watch the race. It runs the same driving code and 
 
 1. On the computer open http://localhost:8000. On a phone in the same Wi-Fi open the address that is printed.
 2. Choose **Simulation** (the long board, no car needed) or **Real car**.
-3. Wait for "Ready" and press **START**. **STOP** stops the simulated car.
+3. Wait for "Ready" and press **START**. **STOP** stops the car.
 
 In the simulation you can also:
 
@@ -91,8 +91,9 @@ In the simulation you can also:
 - **Record**, and then **Download video**. The recordings are also kept in `output/`.
 
 `web_app.py` is the server and `web_page.html` is the page. 
-**Real car mode is experimental.** On 28 Dec it drove the real car for the full 60 seconds, but in that run the STOP
-button did not stop the car, and we have not found the reason yet. For a race use `both3.bat`, where Space stops the car.
+**Real car mode** was tried on 28 Dec: one full run of 60 seconds, and then STOP stopped the car in 2 of 2 tries.
+In an earlier run that day STOP did not work, so it is now sent in two ways, and the car also stops by itself when the
+page is closed. Keep someone next to the car. For a race we use `both3.bat`.
 
 ## Simulation and tests
 
