@@ -4,6 +4,8 @@ videos/
 # Generated output videos, wherever they are saved
 *.mp4
 *.avi
+# except the small demo videos of the submission
+!demo/*.mp4
 
 # Course material (kept locally)
 docs/assignment_original.pdf
