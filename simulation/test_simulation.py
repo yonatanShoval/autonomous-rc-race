@@ -77,7 +77,7 @@ class RaceTest(unittest.TestCase):
         return track, car, referee
 
     def test_laps_and_times(self):
-        for name in ("printed", "board", "board_real", "board1"):
+        for name in ("board1", "board2", "board3"):
             with self.subTest(name):
                 track, _, referee = self.follow(name, 2)
                 self.assertEqual([clean for _, clean in referee.laps], [True, True])
@@ -87,7 +87,7 @@ class RaceTest(unittest.TestCase):
 
     def test_off_track_and_side(self):
         cfg = load_config()
-        track = Track("printed", cfg["tracks"]["printed"])
+        track = Track("board1", cfg["tracks"]["board1"])
         x, y, heading = track.pose_at(20)
         right = (-math.sin(heading), math.cos(heading))
         for shift, one, whole in ((3, False, False), (6, True, False), (9, True, True)):
@@ -97,16 +97,18 @@ class RaceTest(unittest.TestCase):
             self.assertAlmostEqual(referee.offset, shift, delta=0.3)
             self.assertEqual(referee.out, {"one_wheel": one, "whole_car": whole})
 
-    def test_parallel_road_is_off_track(self):
-        track = Track("printed", load_config()["tracks"]["printed"])
-        s, _ = track.locate(40, 66.6)
-        self.assertTrue(track.on_road(40, 64, s))
-        self.assertFalse(track.on_road(40, 56, s))        # beyond the solid line
+    def test_beyond_the_edge_line_is_off_track(self):
+        track = Track("board1", load_config()["tracks"]["board1"])
+        x, y, heading = track.pose_at(20)
+        s, _ = track.locate(x, y)
+        right = (-math.sin(heading), math.cos(heading))
+        for shift, inside in ((-4, True), (4, True), (-8, False), (8, False)):
+            self.assertEqual(track.on_road(x + shift * right[0], y + shift * right[1], s), inside)
 
 
 class SimulatorTest(unittest.TestCase):
     def test_frame_and_video_delay(self):
-        for name in ("printed", "board", "board_real", "board1"):
+        for name in ("board1", "board2", "board3"):
             sim = Simulator(name)
             for _ in range(15):
                 frame = sim.step(50, 60)

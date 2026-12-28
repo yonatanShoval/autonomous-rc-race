@@ -1,8 +1,8 @@
 """The car drives by itself: simulator frame -> lane detector -> controller -> simulator.
 
-  python simulation/auto_drive.py printed            60 seconds on the printed track
-  python simulation/auto_drive.py board --show       the board, shown while driving (Q = quit)
-  python simulation/auto_drive.py printed --set speed_max=30 look_ahead_cm=9
+  python simulation/auto_drive.py board2             60 seconds on the long board
+  python simulation/auto_drive.py board3 --show      the wide board, shown while driving (Q = quit)
+  python simulation/auto_drive.py board2 --set speed_max=30 look_ahead_cm=9
 
 Only the image reaches the detector and the controller. The true position is used
 only afterwards, for the report and the small map.
@@ -134,7 +134,7 @@ def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("track", nargs="?", default="printed", choices=["printed", "board", "board_real", "board1", "board2", "board3"])
+    parser.add_argument("track", nargs="?", default="board2", choices=["board1", "board2", "board3"])
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--start", type=float, metavar="CM", help="start this far after the start line")
     parser.add_argument("--reverse", action="store_true", help="drive in the other direction")

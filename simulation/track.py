@@ -11,7 +11,7 @@ TRACKS = Path(__file__).resolve().parent / "tracks"
 def read_image(path, flag=cv2.IMREAD_COLOR):
     """cv2.imread that also works when the folder name is not English."""
     if not path.exists():
-        raise FileNotFoundError(f"{path} is missing. Run: python simulation/build_tracks.py")
+        raise FileNotFoundError(f"{path} is missing")
     return cv2.imdecode(np.fromfile(str(path), np.uint8), flag)
 
 

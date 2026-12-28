@@ -1,8 +1,7 @@
 """Drive the simulated car with the keyboard.
 
-    python simulation/drive.py            printed track
-    python simulation/drive.py board      white board
-    python simulation/drive.py board_real the lecturer's board
+    python simulation/drive.py            the long board
+    python simulation/drive.py board3     the wide board
     python simulation/drive.py board1     white board #1
 """
 import ctypes
@@ -79,8 +78,8 @@ def print_results(sim):
 
 
 def main():
-    name = sys.argv[1] if len(sys.argv) > 1 else "printed"
-    if name not in ("printed", "board", "board_real", "board1"):
+    name = sys.argv[1] if len(sys.argv) > 1 else "board2"
+    if name not in ("board1", "board2", "board3"):
         sys.exit(__doc__)
     if sys.platform != "win32":
         sys.exit("Keyboard driving currently works on Windows only.")

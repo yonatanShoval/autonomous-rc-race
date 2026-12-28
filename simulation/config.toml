@@ -105,28 +105,6 @@ off_track_rule = "one_wheel"
 clock_start = "first_motion"
 start_behind_line_cm = 6.0
 
-[tracks.printed]
-reverse_direction = false          # false = follow the arrows (to be confirmed)
-width_cm = 70.0                    # to be measured
-height_cm = 100.0                  # to be measured
-color_gain_bgr = [1.5, 1.25, 1.1]  # matched to the FPV photo in the assignment
-
-[tracks.board]
-reverse_direction = false
-lane_width_cm = 14.0               # GUESS
-width_cm = 120.0                   # GUESS
-height_cm = 80.0                   # GUESS
-color_gain_bgr = [1.0, 1.0, 1.0]
-
-# The lecturer's real board, traced from docs/track/board_real_reference.png.
-# Its right end is outside the photo, so that part is a GUESS.
-[tracks.board_real]
-reverse_direction = false          # GUESS: the way the car faces in the photo (clockwise)
-lane_width_cm = 11.0               # measured on the corrected photo, for this board size
-width_cm = 100.0                   # to be measured
-height_cm = 70.0                   # to be measured
-color_gain_bgr = [1.0, 1.0, 1.0]
-
 # The white board #1, traced from a photo. Its real measurements are in docs/real_car_measurements.md.
 [tracks.board1]
 reverse_direction = false          # clockwise, like the real runs

@@ -7,7 +7,7 @@ import numpy as np
 MARGIN_CM = 40        # floor drawn around the track
 ROOM_DEG = (-4, 62)   # lowest and highest angle in the room picture
 ROOM_PX = 10          # pixels per degree in the room picture
-FLOOR = {"printed": (150, 160, 165), "board": (62, 68, 78)}
+FLOOR = (120, 120, 120)
 
 
 def draw_room(floor):
@@ -48,7 +48,7 @@ class Camera:
     def __init__(self, cfg, track, color_gain=(1, 1, 1)):
         self.cfg = cfg
         self.w, self.h = cfg["width"], cfg["height"]
-        self.floor = FLOOR.get(track.name, (120, 120, 120))
+        self.floor = FLOOR
         self.room = draw_room(self.floor)
         self.scale = track.px_per_cm
         m = int(MARGIN_CM * self.scale)

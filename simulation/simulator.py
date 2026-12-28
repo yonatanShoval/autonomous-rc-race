@@ -1,6 +1,6 @@
 """The simulator: Wheel % and Speed % in, FPV frame out.
 
-    sim = Simulator("printed")          # or "board"
+    sim = Simulator("board2")           # or "board1", "board3"
     frame = sim.reset()
     frame = sim.step(wheel=50, speed=30)
     print(sim.results())
@@ -27,7 +27,7 @@ def load_config(path=CONFIG, profile=None):
 
 
 class Simulator:
-    def __init__(self, track_name="printed", config=None):
+    def __init__(self, track_name="board2", config=None):
         self.cfg = config or load_config()
         track_cfg = self.cfg["tracks"][track_name]
         self.track = Track(track_name, track_cfg)

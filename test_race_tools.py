@@ -300,7 +300,7 @@ class ToolsTest(WithFolder):
                 ("Enter = save", ENTER), ("Saved in", ENTER), ("Which track", ord("2")),
                 ("straight across", "11.2\r"), ("Enter = save", ENTER), ("Saved in", ENTER)])
         self.assertEqual(config_value(self.folder), 11.2)
-        self.assertEqual(self.simulation()["tracks"]["board_real"]["lane_width_cm"], 11.2)
+        self.assertEqual(self.simulation()["tracks"]["board3"]["lane_width_cm"], 11.2)
         steering = [p[1] for p in self.world.car.packets if p[2] != 128]
         self.assertEqual((steering[0], steering[-1], set(steering)), (64, 192, {64, 192}))
         expected = {"turning_diameter_left_cm": 18.5, "turning_diameter_right_cm": 25.0}

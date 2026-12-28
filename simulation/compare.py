@@ -1,7 +1,7 @@
 """Compares versions of the controller on the simulator, with full pictures.
 
   python simulation/compare.py                                 board1, both directions, both cars
-  python simulation/compare.py --speeds 7 --repeats 2 --tracks board_real
+  python simulation/compare.py --speeds 7 --repeats 2 --tracks board2
 
 Each run is one lap. In repeat 1 the car is exactly as in its profile. In the others the
 delay (15%), the speed (15%) and the steering center (2%) are changed at random, the same

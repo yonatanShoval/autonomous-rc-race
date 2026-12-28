@@ -418,15 +418,15 @@ def circles(settings, connect, folder):
 
 def road_width(screen, settings):
     """config.json has one road width, for the track we drive on. The simulation
-    has a road width only for the boards; the printed track is measured from its image."""
-    key = screen.ask(["ROAD WIDTH. Which track will the car drive on?", "1 = the printed track",
-                      "2 = the lecturer's board    3 = I cannot measure now"], tuple(map(ord, "123")))
+    has a road width for each board."""
+    key = screen.ask(["ROAD WIDTH. Which track will the car drive on?", "1 = the long board",
+                      "2 = the wide board    3 = I cannot measure now"], tuple(map(ord, "123")))
     if key == ord("3"):
         return
     width = round(screen.ask_number(["Measure on a straight part, straight across the road, in cm:",
                                      "from the inner side of one edge line to the inner side of the other."],
                                     4, 60), 1)
-    board = {"tracks.board_real": {"lane_width_cm": width}} if key == ord("2") else None
+    board = {"tracks.board2" if key == ord("1") else "tracks.board3": {"lane_width_cm": width}}
     confirm_and_save(screen, settings, "Road width", [f"Road width: {width} cm"],
                      controller={"road_width_cm": width}, simulation=board)
 

@@ -28,7 +28,7 @@ from simulator import Simulator, load_config
 
 
 # Middle of the longest straight part, cm after the start line
-STRAIGHT = {"board1": -14, "board2": -30, "board3": 0, "board_real": 48, "board": 66, "printed": 9}
+STRAIGHT = {"board1": -14, "board2": -30, "board3": 0}
 
 
 # Extra trouble, as measured on the real car (environment variables, for experiments):
