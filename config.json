@@ -37,6 +37,7 @@
 
   "controller": {
     "use_auto_width": false,
+    "wide_faster": 1.0,
     "target_bend_left_cm_s": 0.0,
     "look_ahead_cm": 10.0,
     "use_steer_table": false,
