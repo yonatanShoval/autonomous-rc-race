@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC car race</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 16px system-ui, sans-serif; background: #14181d; color: #eef1f4; max-width: 900px; margin: auto; padding: 12px; }
+  h1 { font-size: 20px; margin-bottom: 10px; }
+  button { font: inherit; border: 0; border-radius: 10px; color: #fff; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff; }
+  .modes { display: flex; gap: 8px; }
+  .modes button { flex: 1; min-height: 48px; padding: 6px; background: #2c343e; }
+  .modes button.on { background: #1f6fd0; }
+  #text { font-size: 22px; font-weight: 600; margin: 14px 0 10px; min-height: 28px; }
+  #message { color: #ffc861; min-height: 22px; margin-top: 8px; }
+  .views { display: flex; gap: 8px; background: #000; border-radius: 10px; overflow: hidden; min-height: 180px; align-items: center; }
+  .views img { min-width: 0; object-fit: contain; }
+  #camera { flex: 1; width: 100%; }
+  #map { width: 22%; background: #fff; }
+  .drive { display: flex; gap: 10px; margin-top: 12px; position: sticky; bottom: 8px; }
+  .drive button { flex: 1; min-height: 76px; font-size: 26px; font-weight: 700; }
+  #start { background: #14803c; }
+  #start:disabled { background: #2c343e; color: #8b96a3; cursor: default; }
+  #stop { background: #d0261f; }
+  .numbers { display: flex; gap: 8px; margin-top: 12px; text-align: center; }
+  .numbers div { flex: 1; background: #20262e; border-radius: 10px; padding: 8px 2px; }
+  .numbers b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .numbers span { color: #aab4bf; font-size: 14px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .tools button, .tools a { flex: 1 1 140px; min-height: 48px; padding: 6px; background: #2c343e; border-radius: 10px;
+    color: #fff; text-decoration: none; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #hand.on { background: #1f6fd0; }
+  #record.on { background: #b3261e; }
+  #help { margin-top: 10px; color: #cbd3db; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>RC car race</h1>
+<div class="modes">
+  <button data-mode="board2">Simulation</button>
+  <button data-mode="car">Real car</button>
+</div>
+<div class="tools" id="tools" hidden>
+  <button id="hand">Drive by keyboard</button>
+  <button id="record">Record</button>
+  <a id="film" href="/film.mp4" hidden>Download video</a>
+</div>
+<p id="help" hidden>Press START, then: ↑ forward, ← → steer, ↓ backward, Space = STOP</p>
+<p id="text" role="status">Connecting...</p>
+<div class="views">
+  <img id="camera" alt="What the car sees" hidden>
+  <img id="map" alt="The board from above" hidden>
+</div>
+<div class="numbers">
+  <div><b id="wheel">50%</b><span>Wheel</span></div>
+  <div><b id="speed">0%</b><span>Speed</span></div>
+  <div><b id="seconds">0.0</b><span>Seconds</span></div>
+  <div id="lapsBox" hidden><b id="laps">0</b><span>Laps</span></div>
+</div>
+<div class="drive">
+  <button id="start" disabled>START</button>
+  <button id="stop">STOP</button>
+</div>
+<p id="message" role="alert"></p>
+<script>
+const $ = id => document.getElementById(id);
+let state = {mode: null, driving: false};
+
+async function send(path) {
+  try {
+    const answer = await fetch(path, {method: 'POST'});
+    $('message').textContent = (await answer.json()).message;
+  } catch { $('message').textContent = 'No connection to the computer. Press Space on the computer to stop the car.'; }
+}
+
+$('stop').onclick = () => send('/stop');
+$('start').onclick = () => {
+  $('start').blur();
+  if (state.mode === 'car' && !confirm('The real car will drive now. Is it on the board, on the dashed line?')) return;
+  send('/start');
+};
+for (const button of document.querySelectorAll('[data-mode]'))
+  button.onclick = () => { send('/choose/' + button.dataset.mode); };
+
+$('hand').onclick = () => { $('hand').blur(); send('/hand/' + (state.manual ? 0 : 1)); };
+$('record').onclick = () => { $('record').blur(); send('/record/' + (state.recording ? 0 : 1)); };
+
+// Driving by keyboard. The keys are sent again all the time: if the page closes, the car stops.
+const held = new Set();
+const axis = (minus, plus) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+const sendKeys = () => fetch('/keys/' + axis('ArrowLeft', 'ArrowRight') + ',' + axis('ArrowDown', 'ArrowUp'), {method: 'POST'}).catch(() => {});
+addEventListener('keydown', event => {
+  if (event.code === 'Space') { event.preventDefault(); document.activeElement.blur(); if (!event.repeat) send('/stop'); }
+  if (!state.manual || !event.code.startsWith('Arrow')) return;
+  event.preventDefault();
+  if (!held.has(event.code)) { held.add(event.code); sendKeys(); }
+});
+addEventListener('keyup', event => { if (held.delete(event.code) && state.manual) sendKeys(); });
+addEventListener('blur', () => { held.clear(); if (state.manual) sendKeys(); });
+setInterval(() => { if (state.manual && held.size) sendKeys(); }, 150);
+
+async function update() {
+  try {
+    state = await (await fetch('/state')).json();
+    $('text').textContent = state.text;
+    $('start').disabled = !state.ready || state.driving;
+    $('wheel').textContent = (state.wheel ?? 50) + '%';
+    $('speed').textContent = (state.speed ?? 0) + '%';
+    $('seconds').textContent = (state.seconds ?? 0).toFixed(1);
+    $('lapsBox').hidden = state.laps == null;
+    $('laps').textContent = state.laps ?? 0;
+    $('tools').hidden = !state.simulation;
+    $('hand').classList.toggle('on', !!state.manual);
+    $('hand').textContent = state.manual ? 'Back to automatic' : 'Drive by keyboard';
+    $('help').hidden = !state.manual;
+    $('record').classList.toggle('on', !!state.recording);
+    $('record').textContent = state.recording ? 'Stop recording' : 'Record';
+    $('film').hidden = !state.film;
+    for (const button of document.querySelectorAll('[data-mode]'))
+      button.classList.toggle('on', button.dataset.mode === state.mode);
+  } catch {
+    $('text').textContent = 'No connection to the computer';
+    $('start').disabled = true;
+  }
+  setTimeout(update, 200);
+}
+
+// The next picture is asked for only when the last one arrived, so a slow WiFi is never flooded
+function pictures(id, pause) {
+  const image = $(id);
+  const next = wait => setTimeout(() => { image.src = '/' + id + '.jpg?' + Date.now(); }, wait);
+  image.onload = () => { image.hidden = false; next(pause); };
+  image.onerror = () => { image.hidden = true; next(500); };
+  next(0);
+}
+update();
+pictures('camera', 40);
+pictures('map', 100);
+</script>
+</body>
+</html>

@@ -45,17 +45,21 @@ class Simulator:
 
     def step(self, wheel, speed):
         """Drive for one video frame and return what the computer sees."""
+        self.move(wheel, speed)
+        # The picture is late: show where the car was `video_s` seconds ago.
+        seen = self.car.time - self.cfg["delay"]["video_s"] + 1e-9
+        while len(self.history) > 1 and self.history[1][0] <= seen:
+            self.history.popleft()
+        return self.camera.render(*self.history[0][1])
+
+    def move(self, wheel, speed):
+        """Drive for one video frame, without a picture."""
         self.car.command(wheel, speed)
         dt = self.dt / PHYSICS_STEPS
         for _ in range(PHYSICS_STEPS):
             self.car.update(dt)
             self.referee.update(self.car, dt)
             self.history.append((self.car.time, self.car.pose))
-        # The picture is late: show where the car was `video_s` seconds ago.
-        seen = self.car.time - self.cfg["delay"]["video_s"] + 1e-9
-        while len(self.history) > 1 and self.history[1][0] <= seen:
-            self.history.popleft()
-        return self.camera.render(*self.history[0][1])
 
     def results(self):
         return {"time_s": round(self.car.time, 2), **self.referee.results()}
