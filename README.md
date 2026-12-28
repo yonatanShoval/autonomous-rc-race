@@ -44,7 +44,7 @@ to the car in real time. No human may help during the race.
 
 ## Scope
 
-**Included:** lane detection, the driving algorithm, a simulator, the connection to the real car, a phone app,
+**Included:** lane detection, the driving algorithm, a simulator, the connection to the real car,
 and recordings of every race.
 **Not included:** a human driver during a race, and avoiding obstacles or other cars.
 
@@ -64,15 +64,21 @@ For every video frame:
 On a wider road it corrects all its distances and uses its own speeds. In a sharp left bend it
 slows down, because this car turns less to the left than to the right.
 
-## Run it
+## Start (no car needed)
 
-Windows, Python 3, connected to the Wi-Fi of the car:
+1. Install [Python](https://www.python.org/downloads/) 3.12 or newer, if you do not have it (Windows).
+2. On this page press the green **Code** button, then **Download ZIP**. Extract the ZIP.
+3. Double-click **`start_app.bat`**. The first time it installs what is needed, then the app opens in the browser.
+4. Press **Simulation**, and then **START**. You can also drive by keyboard there, and record a video.
 
-```
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-.\both3.bat
-```
+For the real car use `both3.bat`, as explained below. The **Real car** button of the page is experimental.
+
+If Windows shows a blue warning, press **More info** and **Run anyway**.
+
+## Run the real car
+
+Run `start_app.bat` once before, so everything is installed. Then connect the computer to the Wi-Fi of the car,
+and double-click **`both3.bat`**.
 
 1. Put the car on the dashed line, in the middle of a long straight part.
 2. Wait until the video is smooth, and click the video window.
@@ -82,28 +88,6 @@ The car stops by itself after 60 seconds. Every run is saved in `output/`: the o
 the overlay video, a CSV file with one row per frame, and all the settings.
 
 `car_config_137.json` holds the settings of our own car. Another car can need other values.
-
-## Phone app
-
-A web page to start, stop and watch the race. It runs the same driving code and the same settings as `both3.bat`.
-
-```
-.venv\Scripts\python.exe web_app.py
-```
-
-1. On the computer open http://localhost:8000. On a phone in the same Wi-Fi open the address that is printed.
-2. Choose **Simulation** (the long board, no car needed) or **Real car**.
-3. Wait for "Ready" and press **START**. **STOP** stops the car.
-
-In the simulation you can also:
-
-- **Drive by keyboard**: press START, then ↑ forward, ← → steer, ↓ backward, Space stops.
-- **Record**, and then **Download video**. The recordings are also kept in `output/`.
-
-`web_app.py` is the server and `web_page.html` is the page. 
-**Real car mode** was tried on 28 Dec: one full run of 60 seconds, and then STOP stopped the car in 2 of 2 tries.
-In an earlier run that day STOP did not work, so it is now sent in two ways, and the car also stops by itself when the
-page is closed. Keep someone next to the car. For a race we use `both3.bat`.
 
 ## Simulation and tests
 
@@ -139,7 +123,7 @@ The targets and the results are in the [SRS](docs/SRS.md#8-testing-summary).
 
 - The battery changes the speed of the car. Drive with a full battery.
 - On the wide board the car passes very close to the inner line of the sharp left bend.
-- The simulated car is still worse than the real one in sharp bends, so the phone app simulates the long board only.
+- The simulated car is still worse than the real one in sharp bends, so the page simulates the long board only.
 
 ## More
 

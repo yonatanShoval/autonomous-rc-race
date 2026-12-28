@@ -99,7 +99,7 @@ If an assumption is wrong, the requirements beside it change.
 | The turning circle is the same to both sides | Wrong: this car turns less to the left |
 | Video and control delay is about 0.15 seconds | Measured on the real car: about 0.40 seconds |
 
-Two more points wait for the staff: whether our phone page (FR-8) is enough, and whether automatic parameter tuning (FR-13) counts as the "training mechanism" when there is no neural network. Until then, we follow our proposals.
+The lecturer said on 28 Dec that the phone app (FR-8) is not needed, so our page is an extra. One more point waits for the staff: whether automatic parameter tuning (FR-13) counts as the "training mechanism" when there is no neural network. Until then, we follow our proposals.
 
 ## 8. Testing summary
 
