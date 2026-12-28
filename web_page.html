@@ -76,10 +76,20 @@ async function send(path) {
   } catch { $('message').textContent = 'No connection to the computer. Press Space on the computer to stop the car.'; }
 }
 
-$('stop').onclick = () => send('/stop');
+// STOP goes out in two ways: at once, and with every question about the state until the car stands.
+// It starts when the button goes down, not when it is released.
+let stopping = false;
+function stop() {
+  stopping = true;
+  $('text').textContent = 'Stopping...';
+  send('/stop');
+}
+$('stop').onpointerdown = stop;
+$('stop').onclick = stop;
 $('start').onclick = () => {
   $('start').blur();
   if (state.mode === 'car' && !confirm('The real car will drive now. Is it on the board, on the dashed line?')) return;
+  stopping = false;
   send('/start');
 };
 for (const button of document.querySelectorAll('[data-mode]'))
@@ -93,7 +103,7 @@ const held = new Set();
 const axis = (minus, plus) => (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
 const sendKeys = () => fetch('/keys/' + axis('ArrowLeft', 'ArrowRight') + ',' + axis('ArrowDown', 'ArrowUp'), {method: 'POST'}).catch(() => {});
 addEventListener('keydown', event => {
-  if (event.code === 'Space') { event.preventDefault(); document.activeElement.blur(); if (!event.repeat) send('/stop'); }
+  if (event.code === 'Space') { event.preventDefault(); document.activeElement.blur(); if (!event.repeat) stop(); }
   if (!state.manual || !event.code.startsWith('Arrow')) return;
   event.preventDefault();
   if (!held.has(event.code)) { held.add(event.code); sendKeys(); }
@@ -104,7 +114,9 @@ setInterval(() => { if (state.manual && held.size) sendKeys(); }, 150);
 
 async function update() {
   try {
-    state = await (await fetch('/state')).json();
+    const asked = stopping;
+    state = await (await fetch('/state' + (asked ? '?stop=1' : ''))).json();
+    if (asked && !state.driving) stopping = false;
     $('text').textContent = state.text;
     $('start').disabled = !state.ready || state.driving;
     $('wheel').textContent = (state.wheel ?? 50) + '%';

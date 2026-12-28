@@ -40,6 +40,7 @@ HAND_POWER, HAND_BACK = 28, -20         # Speed % of the arrow keys
 HAND_WHEEL = {-1: 5, 0: 50, 1: 95}      # Wheel % of left, nothing, right
 HAND_SECONDS = 0.6                      # without news from the keyboard the car stops
 RECORD_FPS = 12
+PAGE_SECONDS = 1.5                      # the real car stops when the page is silent for so long
 KEYS_ROW = 24                           # the last row of the picture explains keys of race.py: not needed here
 SIMULATION_SCALE = 21.3                 # the long board as the simulated camera sees it: "normal_scale" of config.json
 # Measured on the real car: from a picture until the wheel turned. The time of the computer is a part of it.
@@ -199,6 +200,7 @@ class Session:
         self.keys, self.picture, self.car = deque(), None, None
         self.ready, self.ended, self.error = False, False, ""
         self.stop_now = threading.Event()
+        self.page_time = perf_counter()
         self.command, self.began, self.ran = None, None, 0.0
         self.world = None
         self.manual, self.hand, self.hand_time = False, (50, 0), 0.0
@@ -275,6 +277,11 @@ class Session:
 
     def _stop_asked(self):
         """Asked by the thread that sends to the car, 20 times per second."""
+        if self.mode == "car" and self.car is not None and self.car.status == "driving" \
+                and perf_counter() - self.page_time > PAGE_SECONDS:
+            print("The page is silent: stopping the car")
+            self.page_time = perf_counter()
+            return True
         asked = self.stop_now.is_set()
         self.stop_now.clear()
         return asked
@@ -338,7 +345,9 @@ class Session:
         if self.ended or self.car is None or not self.ready:
             return "Not ready yet. Wait for the video."
         if self.car.status != "driving":
+            print("START from the page")
             self.stop_now.clear()
+            self.page_time = perf_counter()
             self.began, self.ran = None, 0.0
             if self.world is not None:
                 self.world.begin = self.world.sim.referee.progress
@@ -346,6 +355,8 @@ class Session:
         return ""
 
     def stop(self):
+        if self.car is not None and self.car.status == "driving":
+            print("STOP from the page")
         self.keys.clear()
         self.stop_now.set()
         if self.car is not None:
@@ -457,6 +468,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self._answer((HERE / "web_page.html").read_bytes(), "text/html; charset=utf-8")
         elif path == "/state":
+            if app.session is not None:
+                app.session.page_time = perf_counter()
+            if self.path.endswith("?stop=1"):       # the second way of STOP, see web_page.html
+                app.stop()
             self._answer(json.dumps(app.state()).encode(), "application/json")
         elif path in ("/camera.jpg", "/map.jpg"):
             image = app.picture(path[1:-4])

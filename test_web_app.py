@@ -123,6 +123,18 @@ class WebAppTest(unittest.TestCase):
             self.assertEqual(fake.refused, 0)
             self.assertFalse(self.state()["driving"])
             self.assertIn("simulation only", self.post("/hand/1"))      # nobody drives the real car by hand
+            # The second way of STOP, without the /stop message
+            self.post("/start")
+            self.wait(lambda s: s["driving"] and s["speed"] > 0)
+            self.get("/state?stop=1")
+            sleep(0.2)
+            self.assertEqual(fake.packets[-1][2], THROTTLE_STOP)
+            # The page disappears: the car stops by itself
+            self.post("/start")
+            self.wait(lambda s: s["driving"] and s["speed"] > 0)
+            sleep(web_app.PAGE_SECONDS + 0.5)
+            self.assertEqual(fake.packets[-1][2], THROTTLE_STOP)
+            self.assertFalse(self.state()["driving"])
 
 
 if __name__ == "__main__":
