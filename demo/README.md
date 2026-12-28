@@ -9,6 +9,12 @@ The real car drove by itself with `both3.bat`, one minute on each board.
 
 **Start with the side by side videos.** They show the car from above and what the car sees, together.
 
+![Long board, 4 times faster](long_board_4x.gif)
+
+![Wide board, 4 times faster](wide_board_4x.gif)
+
+The two pictures above are 4 times faster than real. To see a full video, open it and press the download button.
+
 | File | What it shows |
 |---|---|
 | [long_board_side_by_side.mp4](long_board_side_by_side.mp4) | Long board, both views |
