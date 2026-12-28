@@ -61,20 +61,10 @@ the overlay video, a CSV file with one row per frame, and all the settings.
 
 `car_config_137.json` holds the settings of our own car. Another car can need other values.
 
-## Web app
-
-A web page to start, stop and watch the car or a simulation from a browser: `app.py` and `page.html`.
-
-```
-python app.py
-```
-
-How it is built and how to use it: [docs/web_app.md](docs/web_app.md).
-
 ## Simulation and tests
 
 ```
-python simulation/fast_laps.py --tracks board1 board2 --laps 4     laps in the simulator
+python simulation/fast_laps.py --tracks board2 --laps 4            laps in the simulator
 python -m pytest                                            automatic tests
 ```
 
@@ -82,11 +72,9 @@ python -m pytest                                            automatic tests
 
 - The battery changes the speed of the car. Drive with a full battery.
 - On the wide board the car passes very close to the inner line of the sharp left bend.
-- The web app is a separate program with its own driving code. The results above are from `both3.bat`.
 
 ## More
 
-- [Web app](docs/web_app.md)
 - [Requirements (SRS)](docs/SRS.md)
 - [Review of simulators](docs/simulation_review.md)
 - [Lecturer's starting point for controlling the car](https://github.com/naomital/my-car-control)

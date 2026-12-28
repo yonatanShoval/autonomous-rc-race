@@ -49,7 +49,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | FR-5 | Drive the real car with no human in the loop | A-G4 | Full lap with nobody touching the controls | Done: nobody touches the controls after Enter |
 | FR-6 | Complete at least one lap in under 1 minute without leaving the track | A-G1 | Timed laps in simulation, then on the real track | Done: 4 laps in 1 minute on two boards (28 Dec). On the wide board the car touched the inner line once, for a moment |
 | FR-7 | Record each race: original video, overlay video, and a CSV with time, frame, wheel and speed, one row per original frame | A-T9 | Number of CSV rows = number of video frames | Done: original video, overlay video and CSV for every race |
-| FR-8 | Offer a simple web app that works on a phone. One page with Start, Stop, the live overlay image, Wheel, Speed and lap time. Stop always works | A-R2; page content is Proposed | A student who does not know the project uses it without help; press Stop in every state, also while driving | Partly: the web app exists (docs/web_app.md), with its own driving code |
+| FR-8 | Offer a simple web app that works on a phone. One page with Start, Stop, the live overlay image, Wheel, Speed and lap time. Stop always works | A-R2; page content is Proposed | A student who does not know the project uses it without help; press Stop in every state, also while driving | Not done: planned on top of the final driving code |
 | FR-13 | Tune the driving settings automatically (the training mechanism). The simulator runs many laps with different look-ahead distance, speed and speed in turns, and keeps the best settings | A-T7; method is Proposed | Benchmark: laps in 1 minute, clean laps and mean distance from the center, in fixed test conditions that were not used for tuning | Partly: many settings are compared in the simulator (simulation/fast_laps.py) and chosen by hand |
 
 ### Our own decisions
@@ -85,7 +85,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | Car video | RTSP network stream, as in the lecturer's example code | Done |
 | Car control | UDP packets with steering and throttle, as in the lecturer's example code, which sends 20 per second | Done |
 | Output files | Overlay MP4, and CSV with `time, frame, wheel, speed` | Untested |
-| Phone web app | One web page: Start, Stop, live overlay image, Wheel, Speed, lap time (Proposed) | Partly: `app.py` and `page.html`, see [web_app.md](web_app.md) |
+| Phone web app | One web page: Start, Stop, live overlay image, Wheel, Speed, lap time (Proposed) | Not done |
 
 ## 7. Assumptions and open questions
 
