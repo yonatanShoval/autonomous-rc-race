@@ -10,6 +10,16 @@ by itself, using only the video from the car's camera.
 | Long board | 58.6 s | [**watch**](demo/long_board_side_by_side.mp4) | [car view](demo/long_board_car_view.mp4) | [top view](demo/long_board_top_view.mp4) |
 | Wide board, sharp bends | 51.7 s | [**watch**](demo/wide_board_side_by_side.mp4) | [car view](demo/wide_board_car_view.mp4) | [top view](demo/wide_board_top_view.mp4) |
 
+**Long board, all 4 laps, 4 times faster than real:**
+
+![Long board: from the car and from above](demo/long_board_4x.gif)
+
+**Wide board, all 4 laps, 4 times faster than real:**
+
+![Wide board: from the car and from above](demo/wide_board_4x.gif)
+
+The links in the table are the full videos in real speed. GitHub does not play them: press the download button there.
+
 **The two boards:**
 
 | Long board | Wide board, sharp bends |
