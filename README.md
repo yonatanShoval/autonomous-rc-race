@@ -61,6 +61,25 @@ the overlay video, a CSV file with one row per frame, and all the settings.
 
 `car_config_137.json` holds the settings of our own car. Another car can need other values.
 
+## Phone app
+
+A web page to start, stop and watch the race. It runs the same driving code and the same settings as `both3.bat`.
+
+```
+.venv\Scripts\python.exe web_app.py
+```
+
+1. On the computer open http://localhost:8000. On a phone in the same Wi-Fi open the address that is printed.
+2. Choose **Simulation** (the long board, no car needed) or **Real car**.
+3. Wait for "Ready" and press **START**. **STOP** works at any moment, and so does Space on the computer for the real car.
+
+In the simulation you can also:
+
+- **Drive by keyboard**: press START, then ↑ forward, ← → steer, ↓ backward, Space stops.
+- **Record**, and then **Download video**. The recordings are also kept in `output/`.
+
+`web_app.py` is the server and `web_page.html` is the page. The real car mode was tested with a fake car only.
+
 ## Simulation and tests
 
 ```
