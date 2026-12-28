@@ -5,6 +5,9 @@ from collections import deque
 import numpy as np
 
 
+CURVE = [[-1, -.063], [-.8, -.046], [-.4, -.016], [-.2, -.009], [0, .002], [.2, .019], [.4, .049], [.6, .070], [.8, .085], [1, .096]]
+
+
 class Car:
     """Moves the middle of the rear axle. Lengths in cm, angles in radians.
 
@@ -37,6 +40,9 @@ class Car:
         # Motor and steering do not react instantly.
         points = c.get("speed_points", [[0, 0], [100, c["max_speed_cm_s"]]])
         power = max(abs(speed) - c.get("turn_drag_percent", 0) * self.steer ** 2, 0)
+        power *= c.get("battery", 1.0)
+        if abs(self.speed) < 1.5 and power < c.get("stick_percent", 0):
+            power = 0
         goal = math.copysign(float(np.interp(power, *zip(*points))), speed)
         self.speed += (goal - self.speed) * \
             (1 - math.exp(-dt / c["speed_response_s"]))
@@ -47,6 +53,8 @@ class Car:
         side = "right" if self.steer > 0 else "left"
         radius = c[f"turning_diameter_{side}_cm"] / 2
         turn = self.speed * dt * self.steer / radius
+        if c.get("curve"):
+            turn = self.speed * dt * float(np.interp(self.steer, *zip(*CURVE)))
         middle = self.heading + turn / 2
         self.x += self.speed * dt * math.cos(middle)
         self.y += self.speed * dt * math.sin(middle)

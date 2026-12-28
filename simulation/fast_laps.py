@@ -8,6 +8,7 @@ instead of the detector, and the true movement (with small errors) instead of mo
 So this tests the driving only. Check the final settings also with --pictures.
 """
 import argparse
+import os
 import json
 import math
 import sys
@@ -27,7 +28,16 @@ from simulator import Simulator, load_config
 
 
 # Middle of the longest straight part, cm after the start line
-STRAIGHT = {"board1": -14, "board_real": 48, "board": 66, "printed": 9}
+STRAIGHT = {"board1": -14, "board2": -30, "board3": 0, "board_real": 48, "board": 66, "printed": 9}
+
+
+# Extra trouble, as measured on the real car (environment variables, for experiments):
+# BLIND: share of the time without a measured speed. SLIP: wrong speeds per second.
+# RW: the road width in cm that the program believes.
+BLIND = float(os.environ.get('BLIND', 0))      # share of the time when the speed is not known, while fast
+
+
+SLIP = float(os.environ.get('SLIP', 0))        # wrong speeds per second
 
 
 class NoCamera:
@@ -39,6 +49,7 @@ class TrueMotion:
     """Same interface as motion.Odometer."""
     def __init__(self, turn_scale=1.05, way_scale=0.98):
         self.turn_scale, self.way_scale = turn_scale, way_scale
+        self.rng, self.bad = np.random.default_rng(1), False
         self.place, self.way, self.last_step, self.measured, self.pose = np.zeros(3), 0.0, np.zeros(3), True, None
 
     def move(self, pose):
@@ -47,10 +58,18 @@ class TrueMotion:
             px, py, ph = self.pose
             dx, dy = x - px, y - py
             ahead, right = dx * math.cos(ph) + dy * math.sin(ph), -dx * math.sin(ph) + dy * math.cos(ph)
-            self.last_step = np.array([right, ahead * self.way_scale, (h - ph) * self.turn_scale])
+            wrong = 1.0
+            if SLIP:                    # for a moment the video measures much too little or too much way
+                self.left = getattr(self, "left", 0) - 1
+                if self.left < -8 and self.rng.random() < SLIP / 25: self.left, self.wrong = 12, self.rng.choice([0.35, 0.5, 1.4])
+                wrong = self.wrong if self.left > 0 else 1.0
+            self.last_step = np.array([right, ahead * self.way_scale * wrong, (h - ph) * self.turn_scale])
             self.place = add(self.place, self.last_step)
             self.way += self.last_step[1]
         self.pose = pose
+        fast = self.last_step[1] * 25 > 12
+        if self.rng.random() < 0.05: self.bad = fast and self.rng.random() < BLIND
+        self.measured = not (self.bad and self.rng.random() < 0.8)
 
     def update(self, *_): return self.place
 
@@ -78,8 +97,8 @@ def seen_lane(track, pose, config, rng, state):
         d /= max(np.hypot(*d), 1e-6)
         lane.known_from = len(back)
         ahead, right = np.r_[ahead[0] - back * d[0], ahead], np.r_[right[0] - back * d[1], right]
-        cm = config["track"]["road_width_cm"] / 100
-        lane.center = np.stack([CAR_X + right / cm, CAR_Y - (ahead - config["controller"]["camera_to_rear_axle_cm"]) / cm], 1)
+        cm = config["real_width"] / 100
+        lane.center = np.stack([CAR_X + right / cm, CAR_Y - (ahead - 2.5) / cm], 1)
     lane.debug = {"visible": None, "top": None}
     return lane
 
@@ -100,20 +119,23 @@ def one(job):
     sim_config["rules"]["start_behind_line_cm"] = -start
     sim_config["tracks"][track]["reverse_direction"] ^= reverse
     config = make_config(sim_config, track)
+    config["real_width"] = config["track"]["road_width_cm"]
+    if os.environ.get("RW"): config["track"]["road_width_cm"] = float(os.environ["RW"])
     for change in [c for c in changes if c.startswith("real_")]:        # real_right=20: the car, not the settings
         side, value = change[5:].split("=")
-        sim_config["car"][f"turning_diameter_{side}_cm"] = float(value)
+        sim_config["car"][side if side in ("battery", "stick_percent", "turn_drag_percent", "speed_response_s", "curve", "steering_response_s") else f"turning_diameter_{side}_cm"] = float(value)
     changes = [c for c in changes if not c.startswith("real_")]
     choose_method(config, method, changes=changes)
     sim = Simulator(track, sim_config)
     begin = sim.referee.progress
     controller, rng, state, detector = Controller(config), np.random.default_rng(seed), {"s": start}, LaneDetector(config)
-    controller.max_speed = 35 if method == "memory" else 15
+    controller.max_speed = 28 if method == "memory" else 15
     if not pictures:
-        controller.odometer = TrueMotion()
+        controller.odometer = TrueMotion(way_scale=0.98 * config["track"]["road_width_cm"] / config["real_width"])
     seen, rows, laps_out, back = sim.reset(), [], [], 0.0
     lap_begin, outs_before, reverses_before, worst, out_at = None, 0, 0, 0.0, []
     was = False
+    W, V, F = [], [], []
     for number in range(int(laps * 60 / sim.dt)):
         time = number * sim.dt
         if pictures:
@@ -129,6 +151,7 @@ def one(job):
             print(f"{time:5.1f} s {sim.referee.s:4.0f} off {sim.referee.offset:+.1f} (seen {controller.offset:+.1f}) v {sim.car.speed:4.1f} "
                   f"goal {controller.speeds.target:4.1f} {command.state[:5]} wheel {command.wheel:3.0f} power {command.speed:3.0f} "
                   f"place {controller.laps.place and round(controller.laps.place)} ratio {controller.speeds.ratio[0]:.2f} {controller.speeds.ratio[1]:.2f}")
+        W.append(command.wheel); F.append(sim.referee.offset); V.append(sim.car.speed)
         seen = sim.step(command.wheel, command.speed)
         if lap_begin is None and sim.car.speed > 0.5:
             lap_begin = time
@@ -148,7 +171,7 @@ def one(job):
     memory = controller.laps
     end = "" if len(laps_out) == laps else f"  STOPPED after {(sim.referee.progress - begin) / sim.track.length:.2f} laps"
     return (f"{track} {car}{' reverse' if reverse else ''} {' '.join(changes)}\n   " + " | ".join(laps_out)
-            + f"{end}  ({learned}length {memory.length and round(memory.length)}, program counted {len(memory.laps)}, out at {out_at[:14]})")
+            + f"{end} full {np.mean(np.abs(np.array(W[60:])-50)>45):.2f} wmove {np.mean(np.abs(np.diff(W[60:])))*25:.0f} side {np.min(F[60:]):.1f}..{np.max(F[60:]):.1f} vmax {np.percentile(V,95):.0f} ({learned}length {memory.length and round(memory.length)}, program counted {len(memory.laps)}, out at {out_at[:14]})")
 
 
 def main():

@@ -134,7 +134,7 @@ def drive(track, seconds=60, changes=(), profile=None, save=True, show=False,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("track", nargs="?", default="printed", choices=["printed", "board", "board_real", "board1"])
+    parser.add_argument("track", nargs="?", default="printed", choices=["printed", "board", "board_real", "board1", "board2", "board3"])
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--start", type=float, metavar="CM", help="start this far after the start line")
     parser.add_argument("--reverse", action="store_true", help="drive in the other direction")

@@ -65,12 +65,12 @@ turning_diameter_left_cm = 32.0
 turning_diameter_right_cm = 27.0
 width_cm = 4.6
 steering_response_s = 0.05
-turn_drag_percent = 5.0            # GUESS
-speed_points = [[0, 0], [4, 0], [15, 14], [30, 37], [100, 60]]     # 13-19 cm/s at 15% was measured at the start
+turn_drag_percent = 9.0            # GUESS
+speed_points = [[0, 0], [6, 0], [10, 3], [16, 5], [20, 8], [23, 18], [28, 24], [60, 50]]
 believed_speed_points = [[0, 0], [15, 7], [20, 12], [30, 37], [100, 60]]
 
 [car_profiles.friday_car.delay]    # together with the steering: 0.35 s
-command_s = 0.12
+command_s = 0.19
 video_s = 0.18
 
 [delay]
@@ -133,4 +133,20 @@ reverse_direction = false          # clockwise, like the real runs
 lane_width_cm = 11.0               # 10.5 was measured between the lines
 width_cm = 70.0
 height_cm = 100.0
+color_gain_bgr = [1.0, 1.0, 1.0]
+
+# The wide board with sharp bends (28.12), traced from a photo. The size is estimated from the road width.
+[tracks.board3]
+reverse_direction = false
+lane_width_cm = 15.0
+width_cm = 65.0
+height_cm = 94.0
+color_gain_bgr = [1.0, 1.0, 1.0]
+
+# The long board with wide bends, traced from a photo of 27.12. Measured: 60 x 160 cm.
+[tracks.board2]
+reverse_direction = false
+lane_width_cm = 12.0
+width_cm = 60.0
+height_cm = 160.0
 color_gain_bgr = [1.0, 1.0, 1.0]
