@@ -15,12 +15,26 @@
     "calibration_frames": 12
   },
 
+  "wide_road": {
+    "normal_scale": 33.7,
+    "from_share": 1.15,
+    "most_share": 1.7,
+    "controller": {
+      "look_ahead_cm": 12.0,
+      "target_straight_cm_s": 18.0,
+      "first_straight_cm_s": 18.0,
+      "target_bend_cm_s": 15.0,
+      "first_bend_cm_s": 15.0
+    }
+  },
+
   "detector": {
     "min_confidence": 0.5,
     "long_dashes": true
   },
 
   "controller": {
+    "use_auto_width": false,
     "look_ahead_cm": 10.0,
     "use_steer_table": false,
     "steer_gain": 1.0,

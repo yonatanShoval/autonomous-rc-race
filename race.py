@@ -55,6 +55,22 @@ MEMORY = {"use_live_speed": True, "use_speed_control": True, "use_lap_memory": T
           "use_recovery": True, "use_planned_reverse": True}
 
 
+def fit_to_road(config, detector):
+    """The camera is always at the same height, so the road width can be measured from it. All the
+    cm in the program come from this width. On a road like the long board nothing changes; on a
+    clearly wider road the cm are corrected, and the settings of "wide_road" are used."""
+    track, wide = config["track"], config["wide_road"]
+    before = config.setdefault("_normal", {"width": track["road_width_cm"], "controller": dict(config["controller"])})
+    track["road_width_cm"], config["controller"] = before["width"], dict(before["controller"])
+    share = wide["normal_scale"] / detector.view.scale
+    if share < wide["from_share"]:
+        print(f"Road: normal width ({share:.2f}), the usual settings")
+        return
+    track["road_width_cm"] = round(before["width"] * min(share, wide["most_share"]), 2)
+    config["controller"].update(wide["controller"])
+    print(f"Road: wide ({share:.2f}), {track['road_width_cm']} cm instead of {before['width']}, settings of wide_road")
+
+
 def choose_method(config, method, base="new", changes=()):
     """Changes the controller settings for this run."""
     settings = config["controller"]
@@ -127,6 +143,10 @@ def race(car_cfg, config, max_speed, folder, name, window,
         image = fit(image, size)
         now.time = time
         lane = now.detector.detect(image)
+        if lane.calibrated and not now.calibrated and config["controller"].get("use_auto_width"):
+            fit_to_road(config, now.detector)
+            now.controller = Controller(config)
+            now.controller.speeds.scale = scale[0]
         now.calibrated = lane.calibrated
         if now.calibrated:
             now.failed = False
