@@ -68,6 +68,8 @@ def fit_to_road(config, detector):
         return
     track["road_width_cm"] = round(before["width"] * min(share, wide["most_share"]), 2)
     config["controller"].update(wide["controller"])
+    for name in [key for key in wide["controller"] if key.endswith("_cm_s")]:
+        config["controller"][name] *= config["controller"].get("wide_faster", 1.0)
     print(f"Road: wide ({share:.2f}), {track['road_width_cm']} cm instead of {before['width']}, settings of wide_road")
 
 
