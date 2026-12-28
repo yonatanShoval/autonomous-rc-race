@@ -59,7 +59,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | FR-9 | Follow the dashed center line. If it is missing, use both edges, or one edge and the road width | Own | Hand-marked frames where dashes are missing | Partly: errors in some frames |
 | FR-10 | Work without fixed colors, by finding marks lighter or darker than the road | Own | Dark track and white board; then recolored copies of one video | Partly: recolored copies not done |
 | FR-11 | Give a confidence value for each frame | Own | Count frames that are confident but wrong | Partly |
-| FR-12 | Keep separate steering limits for left and right | Own | Simulator tests; measure both circles on the car | Partly: real car not measured |
+| FR-12 | Keep separate steering limits for left and right | Own | Simulator tests; measure both circles on the car | Done: the car turns less to the left, and the settings are different for each side |
 
 ## 5. Non-functional requirements
 
@@ -72,7 +72,7 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | NFR-5 | **Safety, video lost or program closed:** send stop to the car | Own | Disconnect the video, and close the program, while driving slowly | Done: the car stops when the video is lost |
 | NFR-6 | **Simplicity:** easy for any student to install and use | A-G5, R2 | A new student follows the README and succeeds | Partly: instructions are in the README, not tried by a new student |
 | NFR-7 | **Few parts:** Python, OpenCV and NumPy, no neural network, no graphics card | Own | Install on a clean computer from `requirements.txt` | Partly: clean install not checked |
-| NFR-8 | **Easy to change:** the track may change, so settings are in config files, and video source, detection, controller and output are separate | A-G1 for the track; the design is ours | Same detector and controller run on video, simulation and car | Partly: recorded video only |
+| NFR-8 | **Easy to change:** the track may change, so settings are in config files, and video source, detection, controller and output are separate | A-G1 for the track; the design is ours | Same detector and controller run on video, simulation and car | Done |
 
 ## 6. Interfaces
 
@@ -84,22 +84,20 @@ A mini RC car sends live video from its front camera (FPV). Our software finds t
 | Simulator | Wheel % and Speed % in, one video frame out | Done |
 | Car video | RTSP network stream, as in the lecturer's example code | Done |
 | Car control | UDP packets with steering and throttle, as in the lecturer's example code, which sends 20 per second | Done |
-| Output files | Overlay MP4, and CSV with `time, frame, wheel, speed` | Untested |
+| Output files | Overlay MP4, and CSV with `time, frame, wheel, speed` | Done |
 | Phone web app | One web page: Start, Stop, live overlay image, Wheel, Speed, lap time (Proposed) | Partly: `web_app.py` and `web_page.html` |
 
 ## 7. Assumptions and open questions
 
 If an assumption is wrong, the requirements beside it change.
 
-| Assumption for now | Affects | Who can confirm |
-|---|---|---|
-| The race is on the printed dark track, about 100 x 70 cm | FR-1, FR-6 | Staff, then measure |
-| We drive in the direction of the arrows | FR-6 | Staff |
-| The car may cross the dashed line, but not the solid edges | FR-6, FR-9 | Staff |
-| One wheel outside counts as leaving the track (temporary, strict choice) | FR-6 | Staff |
-| The car may stop and continue by itself during a race | NFR-4 | Staff |
-| The turning circle is 18 cm in our settings; another group reported about 25 cm | FR-3, FR-12 | Measure our car |
-| Video and control delay is about 0.15 seconds in the simulator | FR-3, NFR-2 | Measure our car |
+| Assumption | What we know on 28 Dec |
+|---|---|
+| The race is on the printed dark track | Changed: we raced on two white boards |
+| The car may cross the dashed line, but not the solid edges | Still our assumption |
+| One wheel outside counts as leaving the track (strict choice) | Still our assumption |
+| The turning circle is the same to both sides | Wrong: this car turns less to the left |
+| Video and control delay is about 0.15 seconds | Measured on the real car: about 0.40 seconds |
 
 Two more points wait for the staff: whether our phone page (FR-8) is enough, and whether automatic parameter tuning (FR-13) counts as the "training mechanism" when there is no neural network. Until then, we follow our proposals.
 
