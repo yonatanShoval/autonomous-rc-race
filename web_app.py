@@ -14,6 +14,7 @@ import json
 import socket
 import sys
 import threading
+import webbrowser
 from collections import deque
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -543,7 +544,9 @@ def addresses():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--port", type=int, default=8000)
-    port = parser.parse_args().port
+    parser.add_argument("--open", action="store_true", help="open the page in the browser")
+    args = parser.parse_args()
+    port = args.port
     try:
         server = make_server(port)
     except OSError as error:
@@ -552,6 +555,8 @@ def main():
     for ip in addresses():
         print(f"On a phone in the same WiFi:  http://{ip}:{port}")
     print("Ctrl+C = close")
+    if args.open:
+        webbrowser.open(f"http://localhost:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
