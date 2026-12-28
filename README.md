@@ -10,6 +10,12 @@ by itself, using only the video from the car's camera.
 | Long board | 58.6 s | [**watch**](demo/long_board_side_by_side.mp4) | [car view](demo/long_board_car_view.mp4) | [top view](demo/long_board_top_view.mp4) |
 | Wide board, sharp bends | 51.7 s | [**watch**](demo/wide_board_side_by_side.mp4) | [car view](demo/wide_board_car_view.mp4) | [top view](demo/wide_board_top_view.mp4) |
 
+**The two boards:**
+
+| Long board | Wide board, sharp bends |
+|---|---|
+| <img src="simulation/tracks/board2.png" alt="Long board from above" height="420"> | <img src="simulation/tracks/board3.png" alt="Wide board from above" height="420"> |
+
 The lap number in the videos was added afterwards, counted from the recordings: the live lap counter
 is turned off in the final version. The room behind the board is blurred to protect privacy.
 
